@@ -48,6 +48,7 @@
   ol { padding-left: 20px; } li { margin: 4px 0; } code { background: #ffffff14; padding: 1px 6px; border-radius: 6px; }
   a { color: var(--teal); }
   #pending ul { padding-left: 18px; } #pending li { margin: 8px 0; } #pending button.done { padding: 4px 14px; min-height: 0; font-size: 14px; margin-left: 8px; }
+  #speed table { width: 100%; border-collapse: collapse; font-size: 15px; } #speed th, #speed td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #ffffff14; } #speed th { color: var(--dim); font-weight: 600; } #speed .ok { color: #7fbf8a; font-weight: 700; } #speed .slow { color: var(--amber); font-weight: 700; }
   .hint { font-size: 14px; color: var(--dim); margin-top: 26px; }
 </style>
 </head>
@@ -86,6 +87,12 @@
     <h2><span class="num" style="background:var(--amber);color:#2a1c00">!</span>Finish handing in</h2>
     <p>Your photos are in Drive (Homework Desk folder). Open each one, tap <b>Add or create</b>, then <b>Google Drive</b>, pick the photos and tap <b>Turn in</b>.</p>
     <ul></ul>
+  </section>
+
+  <section class="card" id="speed" hidden>
+    <h2><span class="num">⏱</span>Measured speed</h2>
+    <p>Time to the first word of each answer, measured on this device (middle value of the last 60 requests).</p>
+    <table><thead><tr><th>Request</th><th>Count</th><th>First word</th><th>Finished</th><th>Image sent</th></tr></thead><tbody></tbody></table>
   </section>
 
   <button id="enter" class="primary">Start homework</button>

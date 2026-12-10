@@ -87,6 +87,7 @@ export async function loadClassroom() {
     }
   }));
   out.sort((a, b) => (b.key - a.key) || (b.updated - a.updated));
+  localStorage.setItem('hw.gcCache', JSON.stringify(out));
   return out;
 }
 
@@ -130,4 +131,9 @@ export async function turnIn(item, files) {
   } catch (e) {
     return { handedIn: false, reason: /403|blocked|Permission/i.test(e.message) ? 'Google lets outside apps attach work only to assignments they created, so finish this one in Classroom.' : e.message };
   }
+}
+
+/** Last loaded list, instantly (dates revived). */
+export function cached() {
+  try { return JSON.parse(localStorage.getItem('hw.gcCache') || '[]').map((i) => ({ ...i, due: i.due ? new Date(i.due) : null, updated: new Date(i.updated) })); } catch { return []; }
 }

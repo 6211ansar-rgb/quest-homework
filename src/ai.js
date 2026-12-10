@@ -1,26 +1,58 @@
 // AI calls go straight from the headset to Groq (CORS allowed). The key lives only in localStorage.
 const API = 'https://api.groq.com/openai/v1';
-export const MODELS = { vision: 'qwen/qwen3.8-27b', reason: 'openai/gpt-oss-120b', speech: 'whisper-large-v3-turbo' };
+export const MODELS = { vision: 'qwen/qwen3.8-27b', reason: 'openai/gpt-oss-120b', fast: 'openai/gpt-oss-20b', speech: 'whisper-large-v3-turbo' };
 
 export const getKey = () => localStorage.getItem('hw.groq') || '';
 export const setKey = (k) => localStorage.setItem('hw.groq', k.trim());
 
-async function chat(body, tries = 2) {
+/* ---------- timing: every request logs time to first word ---------- */
+export const metrics = JSON.parse(localStorage.getItem('hw.metrics') || '[]');
+export let onBusy = null; export const setOnBusy = (f) => { onBusy = f; };
+function record(m) {
+  metrics.push({ ...m, at: Date.now() }); if (metrics.length > 300) metrics.shift();
+  localStorage.setItem('hw.metrics', JSON.stringify(metrics));
+  console.info(`[speed] ${m.name}: first word ${m.ttft} ms, done ${m.total} ms (${m.model}${m.kb ? ', ' + m.kb + ' KB image' : ''})`);
+}
+const imgKB = (body) => { let n = 0; for (const msg of body.messages) if (Array.isArray(msg.content)) for (const c of msg.content) if (c.image_url) n += c.image_url.url.length * 0.75; return Math.round(n / 1024); };
+
+async function post(url, body) {
   for (let i = 0; ; i++) {
-    const r = await fetch(`${API}/chat/completions`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${getKey()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (r.ok) {
-      const j = await r.json();
-      return j.choices[0].message.content;
-    }
-    const msg = (await r.text()).slice(0, 300);
+    const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${getKey()}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (r.ok) return r;
     if (r.status === 401) throw new Error('The AI key was refused. Pair again from the start page.');
-    if (i >= tries) throw new Error(`AI error ${r.status}: ${msg}`);
-    await new Promise((res) => setTimeout(res, 700 * (i + 1)));
+    if (r.status === 429 && i < 3) { // free-tier limit: wait exactly as long as Groq says
+      const wait = Math.min(12, parseFloat(r.headers.get('retry-after') || '2')); onBusy?.(`Busy for ${Math.ceil(wait)} s (free AI limit), retrying…`);
+      await new Promise((res) => setTimeout(res, wait * 1000)); onBusy?.(''); continue;
+    }
+    if (i >= 1) throw new Error(`AI error ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    await new Promise((res) => setTimeout(res, 500));
   }
+}
+
+async function chat(body, name = 'request') {
+  const t0 = performance.now(), r = await post(`${API}/chat/completions`, body), j = await r.json(), total = Math.round(performance.now() - t0);
+  record({ name, model: body.model, ttft: total, total, kb: imgKB(body), stream: false });
+  return j.choices[0].message.content;
+}
+
+/** Streamed answer: onText(textSoFar) fires as words arrive. Returns the full text. */
+export async function streamChat(body, name, onText) {
+  const t0 = performance.now(); let first = 0, text = '';
+  const r = await post(`${API}/chat/completions`, { ...body, stream: true });
+  const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+  for (;;) {
+    const { done, value } = await rd.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i; while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith('data:') || line === 'data: [DONE]') continue;
+      const d = JSON.parse(line.slice(5)).choices?.[0]?.delta; if (!d?.content) continue;
+      if (!first) first = Math.round(performance.now() - t0);
+      text += d.content; onText?.(text);
+    }
+  }
+  record({ name, model: body.model, ttft: first || Math.round(performance.now() - t0), total: Math.round(performance.now() - t0), kb: imgKB(body), stream: true });
+  return text;
 }
 
 const json = (s) => {
@@ -300,3 +332,150 @@ export async function speak(text, onStart) {
   return new Promise((res) => setTimeout(res, spoken.length * 70));
 }
 export function resetVoice() { ttsOk = true; localStorage.removeItem('hw.tts'); }
+
+
+/* ================= streamed, crop-based calls (speed spec) ================= */
+const split = (l) => l.split('||').map((x) => x.trim());
+
+/** Read stacked line strips. onLine(index, text) fires per line as it streams. */
+export async function readLines(stripUrl, count, onLine) {
+  const seen = new Set();
+  const text = await streamChat({
+    model: MODELS.vision, max_tokens: 60 * count + 100, reasoning_effort: 'none',
+    messages: [{ role: 'user', content: [
+      { type: 'text', text: `This image is ${count} handwritten line${count > 1 ? 's' : ''} of homework stacked top to bottom (thin gray rules between them). ` +
+        `Transcribe each strip exactly, mistakes included, one per output line, as "L1: ...", "L2: ..." up to L${count}. Write "L3: ?" for a strip you can't read. Nothing else. ` + MATH_STYLE },
+      { type: 'image_url', image_url: { url: stripUrl } },
+    ] }],
+  }, `read ${count} line${count > 1 ? 's' : ''}`, (t) => {
+    for (const m of t.matchAll(/^L(\d+):\s*(.*)$/gm)) { const k = +m[1] - 1; if (!seen.has(k) && t.indexOf('\n', m.index) > 0) { seen.add(k); onLine?.(k, m[2].trim()); } }
+  });
+  const out = Array(count).fill('');
+  for (const m of text.matchAll(/^L(\d+):\s*(.*)$/gm)) { const k = +m[1] - 1; if (k < count) out[k] = m[2].trim(); }
+  out.forEach((t, k) => { if (!seen.has(k)) onLine?.(k, t); });
+  return out;
+}
+
+/** Check a whole page of lines (problems + working). Streams one result per problem. */
+export async function checkLines(lines, keyText, onResult) {
+  const done = new Set(), results = [];
+  const parse = (t, final) => {
+    for (const m of t.matchAll(/^R:\s*(.+)$/gm)) {
+      const end = t.indexOf('\n', m.index); if (end < 0 && !final) continue;
+      const [n, verdict, answer, expected, badLine, hint, topic, range] = split(m[1]);
+      const rg = /L?(\d+)\s*[-–]\s*L?(\d+)/.exec(range || '') || /L?(\d+)/.exec(range || '');
+      if (done.has(n)) continue; done.add(n);
+      const bl = parseInt(String(badLine).replace(/\D/g, ''), 10);
+      const r = { n, correct: /^ok/i.test(verdict), finished: !/^unfinished/i.test(verdict), answer, expected, badLine: bl > 0 ? bl - 1 : -1, hint, topic,
+        from: rg ? +rg[1] - 1 : -1, to: rg ? +(rg[2] || rg[1]) - 1 : -1 };
+      results.push(r); onResult?.(r, results);
+    }
+  };
+  const text = await streamChat({
+    model: MODELS.reason, reasoning_effort: 'low',
+    messages: [
+      { role: 'system', content:
+        'You check a high-school student\'s handwritten homework page, given as numbered lines (L1, L2, ...). Group lines into problems by their number. ' +
+        'For each problem, check every line of working follows from the previous one, and check the final answer' + (keyText ? ' against the ANSWER KEY (accept equivalent forms)' : ' by solving it yourself') + '. ' +
+        'Output one line per problem, nothing else: "R: number || ok or wrong or unfinished || student final answer || correct final answer || L-number of the FIRST wrong line or 0 || one short hint naming what to re-check, never the corrected line or answer || skill in 2-5 words || first L-number-last L-number of this problem, e.g. L3-L6". ' +
+        'Use "unfinished" when the working stops before an answer and no line is wrong yet. ' + MATH_STYLE },
+      { role: 'user', content: (keyText ? `ANSWER KEY:\n${keyText}\n\n` : '') + lines.map((l, i) => `L${i + 1}: ${l}`).join('\n') },
+    ],
+  }, 'check lines', (t) => parse(t, false));
+  parse(text + '\n', true);
+  return results;
+}
+
+/** Explanation streamed as it is written: onPartial(obj) fires with whatever has arrived. */
+export function parseExplain(t, final) {
+  const o = { title: '', mistake: '', steps: [], visual: null, check: null, idea: '' };
+  const lines = t.split('\n'); if (!final && !t.endsWith('\n')) { /* last line may be partial */ }
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], partial = i === lines.length - 1 && !final, m = /^(TITLE|MISTAKE|STEP|VISUAL|CHECK|IDEA):\s*(.*)$/.exec(l.trim()); if (!m) continue;
+    const [, k, v] = m;
+    if (k === 'TITLE') o.title = v; else if (k === 'MISTAKE') o.mistake = v; else if (k === 'IDEA') o.idea = v;
+    else if (k === 'STEP') { const [d, w] = split(v); o.steps.push({ do: d || '', why: w || '', partial }); }
+    else if (k === 'CHECK' && !partial) { const [q, a, h] = split(v); o.check = { question: q, answer: a, hint: h }; }
+    else if (k === 'VISUAL' && !partial) { try { o.visual = JSON.parse(v); } catch { o.visual = null; } }
+  }
+  return o;
+}
+export const EXPLAIN_MODEL = { model: MODELS.vision, reasoning_effort: 'none' }; // no hidden thinking pass: first words in ~0.5 s
+export async function explainStream({ question, answer, expected, hint, ask, style }, onPartial) {
+  const text = await streamChat({
+    ...EXPLAIN_MODEL, max_tokens: 1400,
+    messages: [
+      { role: 'system', content:
+        'You are a patient math tutor for a high-school student. Give the reason for every step, one idea per step, start from what the student did and name exactly where it went wrong, never skip algebra, and end by checking understanding. ' +
+        (style === 'different' ? 'The first explanation did not land: use a different angle (a picture, a simpler number example, or working backwards). ' : '') +
+        'Write ONLY these lines, in this order, each on its own line:\nTITLE: short title\nMISTAKE: one sentence on where they went wrong (or leave empty)\nSTEP: the math line || why it is allowed, one or two sentences\n(repeat STEP for every step)\n' +
+        'VISUAL: one-line JSON. Required whenever the problem has an equation, function, graph, slope, geometry or inequality; null only for pure arithmetic. ' + VISUAL_SPEC + ' For an equation in one variable, graph both sides as two functions so the crossing is the solution.\nCHECK: a short question for the student || its answer || a hint\nIDEA: one-sentence big idea. ' + MATH_STYLE },
+      { role: 'user', content: JSON.stringify({ question, studentAnswer: answer, correctAnswer: expected, markerHint: hint, studentQuestion: ask || '' }) },
+    ],
+  }, 'explain', (t) => onPartial?.(parseExplain(t, false)));
+  return parseExplain(text, true);
+}
+
+/** Whiteboard "why that step?": streams; onSentence fires per finished sentence so speech starts early. */
+export async function whyStream(problem, steps, k, question, onText, onSentence) {
+  let spoken = 0;
+  const text = await streamChat({ // no hidden thinking pass: the first words come out right away
+    model: MODELS.vision, reasoning_effort: 'none', max_tokens: 300,
+    messages: [
+      { role: 'system', content: 'You are a calm math teacher at a whiteboard. Answer the student\'s question about one step in 2-4 short sentences a teenager follows, giving the rule or idea that makes it allowed. Then a last line "BOARD: note under 60 characters". ' + MATH_STYLE },
+      { role: 'user', content: JSON.stringify({ problem, steps, stepNumber: k + 1, question: question || 'Why that step?' }) },
+    ],
+  }, 'why step', (t) => {
+    const say = t.split(/\nBOARD:/)[0]; onText?.(say);
+    const ends = [...say.matchAll(/[.!?](\s|$)/g)].map((m) => m.index + 1).filter((e) => e > spoken && say.length > e);
+    if (ends.length) { const e = ends[ends.length - 1]; onSentence?.(say.slice(spoken, e).trim()); spoken = e; }
+  });
+  const say = text.split(/\nBOARD:/)[0].trim(); if (say.length > spoken) onSentence?.(say.slice(spoken).trim());
+  return { say, board: (/BOARD:\s*(.*)/.exec(text) || [])[1]?.trim() || '' };
+}
+
+/** Practice quiz, streamed: onQuestion(q, i) fires as each question arrives. */
+export async function quizStream(weak, n, onQuestion) {
+  const qs = [];
+  const parse = (t, final) => { // questions may arrive one per line or all on one line: split on every "Q:"
+    const parts = t.split(/(?:^|\s)Q\d*\s*:\s*/).slice(1), complete = final ? parts : parts.slice(0, -1);
+    for (let i = qs.length; i < complete.length; i++) {
+      const [q, answer, topic, sol] = split(complete[i].trim()); if (!q || !answer) continue;
+      const item = { q, answer, topic, solution: (sol || '').split(';;').map((x) => x.trim()).filter(Boolean) }; qs.push(item); onQuestion?.(item, qs.length - 1);
+    }
+  };
+  const text = await streamChat({
+    model: MODELS.reason, reasoning_effort: 'low',
+    messages: [
+      { role: 'system', content: `Write a ${n}-question practice quiz aimed at the student's weak spots (most on the topics with the most recent mistakes). Same skill as their real mistakes, new numbers, easier first. ` +
+        'Double-check every answer by substituting it back. Fully simplify answers (e.g. ±2√3, not ±√12). Put each question on its own line, nothing else: "Q: question || final answer || topic || worked line 1 ;; worked line 2 ;; ...". ' + MATH_STYLE },
+      { role: 'user', content: JSON.stringify(weak) },
+    ],
+  }, 'quiz', (t) => parse(t, false));
+  parse(text + '\n', true);
+  return { title: 'Practice', questions: qs };
+}
+
+/** Practice answer from a crop of the newest lines only. */
+export async function checkPracticeCrop(stripUrl, count, q) {
+  const lines = await readLines(stripUrl, count);
+  const v = await chat({
+    model: MODELS.fast, reasoning_effort: 'low', response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: 'Judge a practice answer. Accept equivalent forms. Return JSON {"correct":true,"answer":"their final answer","say":"one sentence: confirm, or name the exact slip without giving the answer"}. ' + MATH_STYLE },
+      { role: 'user', content: JSON.stringify({ question: q.q, correctAnswer: q.answer, studentWork: lines }) },
+    ],
+  }, 'practice check');
+  return { ...json(v), lines };
+}
+
+/** Diagram, streamed description first (shown within a second), then the 3D spec. */
+export async function describeStream(stripOrPageUrl, onText) {
+  return streamChat({
+    model: MODELS.vision, max_tokens: 700, reasoning_effort: 'none',
+    messages: [{ role: 'user', content: [
+      { type: 'text', text: 'Describe the main diagram, graph, figure or setup on this page precisely so it can be rebuilt in 3D: its kind, every number, label, angle, length, unit and equation, and how parts connect. Start with "I see". If there is no diagram, describe the problem shown. ' + MATH_STYLE },
+      { type: 'image_url', image_url: { url: stripOrPageUrl } },
+    ] }],
+  }, 'describe diagram', onText);
+}

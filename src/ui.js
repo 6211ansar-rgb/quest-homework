@@ -114,8 +114,25 @@ export class Panel {
     this.region('__grab', gx - 40, 0, gw + 80, 52, null, { grab: true });
     if (this.title) { ctx.font = font(30, 600); ctx.fillStyle = C.dim; ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.fillText(this.title.toUpperCase(), 40, 46); }
     ctx.textAlign = 'left';
+    this.shimmerRect = null;
     this.render?.(ctx, this);
     this.tex.needsUpdate = true; this.dirty = false;
+  }
+
+  /** Animated "looking…" light band over a canvas-px rect (null hides it). Pure shader: no canvas redraws. */
+  shimmer(rect, color = 0x3fc1b0) {
+    if (!rect) { if (this.sh) this.sh.visible = false; return; }
+    if (!this.sh) {
+      this.sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, c: { value: new THREE.Color(color) }, a: { value: 1 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: 'uniform float t; uniform vec3 c; uniform float a; varying vec2 vUv; void main(){ float x = vUv.x * 0.8 + vUv.y * 0.2 - fract(t * 0.55) * 1.6 + 0.3; float b = exp(-x * x * 40.0); float edge = smoothstep(0.0, 0.04, vUv.x) * smoothstep(0.0, 0.04, 1.0 - vUv.x) * smoothstep(0.0, 0.08, vUv.y) * smoothstep(0.0, 0.08, 1.0 - vUv.y); gl_FragColor = vec4(c, (0.10 + 0.32 * b) * edge * a); }',
+      }));
+      this.sh.renderOrder = 3; this.mesh.add(this.sh);
+    }
+    const { x, y, w, h } = rect, sx = w / this.W * this.wM, sy = h / this.H * this.hM;
+    this.sh.scale.set(sx, sy, 1); this.sh.position.set((x + w / 2) / this.W * this.wM - this.wM / 2, this.hM / 2 - (y + h / 2) / this.H * this.hM, 0.002);
+    this.sh.material.uniforms.c.value.set(color); this.sh.visible = true;
   }
 
   /** World point -> canvas px + local depth. */
@@ -134,7 +151,9 @@ export class Panel {
   tick(now) {
     const k = Math.min(1, (now - this.t0) / 220), e = 1 - Math.pow(1 - k, 3);
     this.mesh.scale.setScalar(0.96 + 0.04 * e); this.mesh.material.opacity = e;
-    if (this.dirty) this.redraw();
+    if (this.sh?.visible) this.sh.material.uniforms.t.value = now / 1000;
+    // redraw at most ~45 times a second per panel; animations never cost a full canvas upload every frame
+    if (this.dirty && now - (this.lastDraw || 0) > (this.minGap ?? 22)) { this.lastDraw = now; this.redraw(); }
   }
 }
 

@@ -3,6 +3,8 @@ import { Panel, Input, C, font, para, rrect, wrap, click } from './ui.js';
 import * as AI from './ai.js';
 import * as GC from './classroom.js';
 import { buildVisual } from './viz.js';
+import * as V from './vision.js';
+import { Tracker } from './tracker.js';
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -87,46 +89,49 @@ const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
   ]);
   ctx.font = font(24, 500); ctx.fillStyle = S.status.startsWith('!') ? C.coral : C.dim; ctx.textBaseline = 'top';
   const st = S.status.replace(/^!/, '') || (S.key.text ? `Key loaded: ${S.key.name || 'answer key'}` : 'No key yet: I\'ll solve the questions myself to mark them.');
-  ctx.fillText(wrap(ctx, st, W - 72)[0], 36, 282);
+  const last = AI.metrics[AI.metrics.length - 1];
+  const sp = last ? `${last.name}: first word ${last.ttft} ms` : '';
+  ctx.font = font(22, 600); const spW = sp ? ctx.measureText(sp).width : 0;
+  ctx.font = font(24, 500); ctx.fillStyle = S.status.startsWith('!') ? C.coral : C.dim;
+  ctx.fillText(wrap(ctx, st, W - 90 - spW)[0], 36, 282);
+  if (sp) { ctx.font = font(22, 600); ctx.fillStyle = last.ttft <= 1000 ? C.sage : C.amber; ctx.textAlign = 'right'; ctx.fillText(sp, W - 36, 283); ctx.textAlign = 'left'; }
 } });
 
 /* ---------- check panel ---------- */
+const lineColor = (k) => { if (!k) return null; if (k.reading) return C.amber; if (tracker?.results.some((r) => r.line === k && !r.correct)) return C.coral; return k.text ? C.teal : null; };
 const checkPanel = mk({ w: 0.62, h: 0.42, minH: 0.2, title: 'Your page', render(ctx, p) {
-  const W = p.W, x = 40, maxW = W - 80; let y = 100;
-  if (S.count) {
-    p.wantH = 720;
-    ctx.font = font(220, 700); ctx.fillStyle = C.teal; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(S.count, W / 2, p.H / 2 - 20); ctx.textAlign = 'left';
-    para(ctx, 'Look at your page and hold it still', x, p.H / 2 + 110, maxW, 32, C.text);
-    return;
+  const W = p.W, x = 40, maxW = W - 80; let y = 100; const T = tracker;
+  p.shimmerRect = null;
+  if (S.snap) { // the photo appears the instant you press Check, with every line the headset found outlined
+    const sc = S.snap.canvas, k = Math.min(maxW / sc.width, 540 / sc.height), dw = sc.width * k, dh = sc.height * k, ox = x + (maxW - dw) / 2;
+    ctx.save(); rrect(ctx, ox, y, dw, dh, 18); ctx.clip(); ctx.drawImage(sc, ox, y, dw, dh);
+    for (const l of S.snapLines) {
+      const col = lineColor(l.known); if (!col) continue;
+      const bx = ox + l.X * S.snap.k * k, by = y + l.Y * S.snap.k * k, bw = l.Wd * S.snap.k * k, bh = l.Hd * S.snap.k * k;
+      if (col === C.coral) { ctx.fillStyle = 'rgba(255,90,78,0.22)'; ctx.fillRect(bx, by, bw, bh); }
+      ctx.strokeStyle = col; ctx.lineWidth = col === C.teal ? 2 : 4; if (col === C.amber) ctx.setLineDash([10, 8]);
+      ctx.strokeRect(bx, by, bw, bh); ctx.setLineDash([]);
+    }
+    ctx.restore(); p.shimmerRect = (T?.reading || T?.checking) ? { x: ox, y, w: dw, h: dh } : null; y += dh + 20;
   }
-  if (S.photoImg) { // photo with a soft frame
-    const iw = maxW, ih = Math.min(560, iw * S.photoImg.height / S.photoImg.width);
-    ctx.save(); rrect(ctx, x, y, iw, ih, 18); ctx.clip();
-    const s = Math.max(iw / S.photoImg.width, ih / S.photoImg.height);
-    ctx.drawImage(S.photoImg, x + (iw - S.photoImg.width * s) / 2, y + (ih - S.photoImg.height * s) / 2, S.photoImg.width * s, S.photoImg.height * s);
-    if (S.checking) { ctx.fillStyle = 'rgba(17,21,28,0.55)'; ctx.fillRect(x, y, iw, ih); }
-    ctx.restore(); y += ih + 24;
-  }
-  if (S.checking) { p.wantH = para(ctx, S.checking, x, y, maxW, 34, C.amber, 1.3, 600) + 40; return; }
   if (S.checkErr) { y = para(ctx, S.checkErr, x, y, maxW, 30, C.coral); p.button('retry', x, y + 10, 260, 84, 'Try again', onCheck, { kind: 'primary' }); p.wantH = y + 134; return; }
-  if (!S.results.length) {
-    p.wantH = para(ctx, S.photoImg ? 'I couldn\'t find any answers on this page. Move closer, add light, and press Check page again.' : 'Press "Check page" on the bar below, then look at your homework. I\'ll read your answers and only point out the wrong ones.', x, y, maxW, 32, C.text) + 40;
+  const res = S.results, wrong = res.filter((r) => !r.correct && r.finished !== false || r.badLine >= 0), right = res.filter((r) => r.correct).length;
+  const phase = T?.reading ? `Reading ${S.newLines || ''} new line${S.newLines === 1 ? '' : 's'}…` : T?.checking ? 'Checking each step…' : '';
+  if (!res.length) {
+    p.wantH = para(ctx, phase || (S.snap ? 'I can\'t see written answers yet. Move the page closer or add light.' : 'Press "Check page", then look at your homework. I outline each line straight away, then point out only the wrong ones.'), x, y, maxW, 32, phase ? C.amber : C.text, 1.3, phase ? 600 : 500) + 40;
     return;
   }
-  const wrong = S.results.filter((r) => !r.correct), right = S.results.length - wrong.length;
-  ctx.font = font(34, 700); ctx.textBaseline = 'top';
-  ctx.fillStyle = wrong.length ? C.coral : C.sage;
-  ctx.fillText(wrong.length ? `${wrong.length} to fix` : 'All correct', x, y);
-  ctx.fillStyle = C.sage; ctx.font = font(28, 500); ctx.fillText(`✓ ${right} correct`, x + (wrong.length ? 220 : 260), y + 4);
-  if (!S.key.text) { ctx.fillStyle = C.dim; ctx.fillText('marked without a key', W - 340, y + 4); }
+  ctx.font = font(34, 700); ctx.textBaseline = 'top'; ctx.fillStyle = wrong.length ? C.coral : C.sage;
+  ctx.fillText(wrong.length ? `${wrong.length} to fix` : 'All correct so far', x, y);
+  ctx.fillStyle = C.sage; ctx.font = font(28, 500); ctx.fillText(`✓ ${right} correct`, x + (wrong.length ? 220 : 330), y + 4);
+  ctx.fillStyle = phase ? C.amber : C.dim; ctx.textAlign = 'right'; ctx.fillText(phase || (S.key.text ? 'marked with the key' : 'marked without a key'), W - 40, y + 4); ctx.textAlign = 'left';
   y += 58;
-  for (const r of wrong.slice(S.wrongPage * 3 || 0, (S.wrongPage || 0) * 3 + 3)) {
-    const it = S.items.find((i) => i.n === r.n) || {}, rowY = y;
+  for (const r of wrong.slice((S.wrongPage || 0) * 3, (S.wrongPage || 0) * 3 + 3)) {
+    const rowY = y;
     ctx.font = font(30, 700); ctx.fillStyle = C.coral; ctx.fillText(`${r.n}`, x, y);
-    let yy = para(ctx, `You wrote ${it.answer ?? '?'}`, x + 90, y, maxW - 330, 30, C.text, 1.25, 600);
+    let yy = para(ctx, r.badLine >= 0 && r.line ? `Line: ${r.line.text}` : `You wrote ${r.answer || '?'}`, x + 90, y, maxW - 330, 30, C.text, 1.25, 600);
     yy = para(ctx, r.hint || '', x + 90, yy + 2, maxW - 330, 26, C.dim, 1.25);
-    p.button('ex' + r.n, W - 40 - 220, rowY, 220, 76, S.exFor === r.n && S.exBusy ? 'Loading…' : 'Explain', () => openExplain(r, it));
+    p.button('ex' + r.n, W - 40 - 220, rowY, 220, 76, S.exFor === r.n && S.exBusy ? 'Loading…' : 'Explain', () => openExplain(r, problemOf(r)));
     y = Math.max(yy, rowY + 84) + 18;
     ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(x, y - 10, maxW, 2);
   }
@@ -138,6 +143,11 @@ const checkPanel = mk({ w: 0.62, h: 0.42, minH: 0.2, title: 'Your page', render(
   }
   p.wantH = y + 40;
 } });
+/** The problem a result belongs to, as {question, answer} for Explain. */
+function problemOf(r) {
+  const ls = (r.lines || []).slice(Math.max(0, r.from), r.to >= 0 ? r.to + 1 : undefined).map((k) => k.text);
+  return { question: ls[0] || '', answer: r.answer, work: ls.slice(1).join('  →  ') };
+}
 
 /* ---------- key panel ---------- */
 const keyPanel = mk({ w: 0.52, h: 0.66, title: 'Answer key', render(ctx, p) {
@@ -158,7 +168,7 @@ const keyPanel = mk({ w: 0.52, h: 0.66, title: 'Answer key', render(ctx, p) {
   } else {
     y = para(ctx, 'Open Classroom and pick the answer key file, or hold the printed key in front of you and press Scan key. Without a key, I solve each question myself.', x, y, maxW, 28, C.dim);
   }
-  if (S.key.busy) { para(ctx, S.key.busy, x, p.H - 128, maxW, 28, C.amber, 1.2, 600); return; }
+  if (S.key.busy) { para(ctx, S.key.busy, x, p.H - 128, maxW, 28, C.amber, 1.2, 600); p.shimmerRect = { x: 20, y: 140, w: W - 40, h: p.H - 170 }; return; }
   const by = p.H - 112, n = S.key.pages.length;
   p.button('scan', x, by, 230, 80, 'Scan key', scanKey);
   if (n > 1) {
@@ -177,7 +187,7 @@ const gcPanel = mk({ w: 0.6, h: 0.7, title: 'Classroom', render(ctx, p) {
     p.button('exit', x, p.H - 120, 300, 84, 'Exit AR', () => renderer.xr.getSession()?.end(), { kind: 'primary' });
     return;
   }
-  if (S.gc.busy) { para(ctx, S.gc.busy, x, y, maxW, 32, C.amber, 1.3, 600); return; }
+  if (S.gc.busy && !S.gc.list.length) { para(ctx, S.gc.busy, x, y, maxW, 32, C.amber, 1.3, 600); p.shimmerRect = { x: 20, y: 84, w: W - 40, h: 120 }; return; }
   if (S.gc.err) { y = para(ctx, S.gc.err, x, y, maxW, 30, C.coral); p.button('rl', x, y + 12, 240, 80, 'Retry', loadGc, { kind: 'primary' }); return; }
   const open = S.gc.open;
   if (open) {
@@ -216,7 +226,7 @@ const fmtDate = (d) => d.toLocaleDateString(undefined, { weekday: 'short', month
 /* ---------- explain panel ---------- */
 const exPanel = mk({ w: 0.66, h: 0.7, minH: 0.5, title: 'Explain', render(ctx, p) {
   const W = p.W, x = 40, maxW = W - 80; let y = 96;
-  if (S.exBusy) { para(ctx, S.exBusy, x, y, maxW, 34, C.amber, 1.3, 600); return; }
+  if (S.exBusy) { p.shimmerRect = { x: 24, y: 84, w: W - 48, h: 150 }; para(ctx, S.exBusy, x, y, maxW, 34, C.amber, 1.3, 600); return; }
   if (S.exErr) { y = para(ctx, S.exErr, x, y, maxW, 30, C.coral); p.button('x', x, y + 10, 200, 80, 'Close', closeExplain); return; }
   const e = S.ex; if (!e) return;
   y = para(ctx, e.title || 'Let\'s work through it', x, y, maxW - 400, 38, C.text, 1.2, 700);
@@ -250,7 +260,8 @@ const exPanel = mk({ w: 0.66, h: 0.7, minH: 0.5, title: 'Explain', render(ctx, p
   const by = p.H - 110;
   if (!done) {
     p.button('pb', x, by, 220, 84, '‹ Back', () => { S.exStep = Math.max(0, k - 1); exPanel.dirty = true; }, { disabled: k === 0 });
-    p.button('nx', W - 40 - 260, by, 260, 84, k === steps.length - 1 ? 'Finish ›' : 'Next ›', () => { S.exStep = k + 1; exPanel.dirty = true; }, { kind: 'primary' });
+    const more = S.exStreaming && k >= steps.length - 1;
+    p.button('nx', W - 40 - 260, by, 260, 84, more ? 'Writing…' : k === steps.length - 1 ? 'Finish ›' : 'Next ›', () => { S.exStep = k + 1; exPanel.dirty = true; }, { kind: 'primary', disabled: more });
   } else {
     p.button('again', x, by, 250, 84, 'From the top', () => { S.exStep = 0; S.reply = ''; exPanel.dirty = true; });
     p.button('diff', x + 266, by, 290, 84, 'Explain differently', () => openExplain(S.exResult, S.exItem, 'different'));
@@ -259,40 +270,39 @@ const exPanel = mk({ w: 0.66, h: 0.7, minH: 0.5, title: 'Explain', render(ctx, p
   p.wantH = y + 150;
 } });
 
-/* ---------- live watch panel ---------- */
+/* ---------- live watch panel (reads the background tracker; nothing waits here) ---------- */
 const livePanel = mk({ w: 0.6, h: 0.4, minH: 0.3, title: 'Watching your pencil', render(ctx, p) {
-  const W = p.W, x = 40, maxW = W - 80, L = S.live; let y = 96;
-  // breathing dot = camera is watching
-  const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 380);
-  ctx.beginPath(); ctx.arc(W - 64, 64, 10 + pulse * 3, 0, 7); ctx.fillStyle = L.busy ? C.amber : C.teal; ctx.globalAlpha = 0.5 + pulse * 0.5; ctx.fill(); ctx.globalAlpha = 1;
-  if (L.err) { y = para(ctx, L.err, x, y, maxW, 28, C.coral) + 10; }
-  if (!L.lines.length) {
-    y = para(ctx, 'Start writing. I look every few seconds and stop you at the first line that goes wrong, with a hint, not the answer.', x, y, maxW, 30, C.text) + 20;
+  const W = p.W, x = 40, maxW = W - 80, T = tracker; let y = 96;
+  const res = (T?.results || []).filter((r) => r.from >= 0).sort((a, b) => b.from - a.from), r = res[0];
+  ctx.beginPath(); ctx.arc(W - 64, 64, 11, 0, 7); ctx.fillStyle = T?.reading || T?.checking ? C.amber : T?.steady ? C.teal : C.dim; ctx.fill();
+  ctx.font = font(22, 600); ctx.fillStyle = C.dim; ctx.textAlign = 'right'; ctx.fillText(T?.reading ? 'reading' : T?.checking ? 'checking' : T?.steady ? 'watching' : 'hold steady', W - 88, 52); ctx.textAlign = 'left';
+  if (T?.error) y = para(ctx, T.error, x, y, maxW, 26, C.coral) + 8;
+  if (!r) {
+    const lines = T?.pageLines() || [];
+    y = para(ctx, lines.length ? `Following ${lines.length} line${lines.length > 1 ? 's' : ''} on your page. Keep writing: when a line goes wrong it shows up here with a hint, not the answer.` : 'Start writing. Each line you finish is read as soon as your pen moves on, and checked straight away.', x, y, maxW, 30, C.text) + 20;
   } else {
-    if (L.problem) y = para(ctx, (L.n ? L.n + '  ' : '') + L.problem, x, y, maxW, 32, C.text, 1.25, 700) + 14;
-    L.lines.forEach((line, i) => {
-      const bad = i === L.bad, after = L.bad >= 0 && i > L.bad;
-      ctx.font = font(32, 600);
-      const lines = wrap(ctx, line, maxW - 120), h = lines.length * 42 + 20;
+    const ls = r.lines.slice(r.from, r.to + 1);
+    y = para(ctx, `${r.n}  ${ls[0]?.text || ''}`, x, y, maxW, 32, C.text, 1.25, 700) + 14;
+    ls.slice(1).forEach((k, j) => {
+      const i = j + 1 + r.from, bad = i === r.badLine, after = r.badLine >= 0 && i > r.badLine;
+      ctx.font = font(32, 600); const wl = wrap(ctx, k.reading ? 'reading…' : k.text, maxW - 120), h = wl.length * 42 + 20;
       if (bad) { rrect(ctx, x, y, maxW, h, 16); ctx.fillStyle = 'rgba(255,90,78,0.16)'; ctx.fill(); ctx.strokeStyle = C.coral; ctx.lineWidth = 3; ctx.stroke(); }
-      ctx.font = font(26, 700); ctx.fillStyle = bad ? C.coral : after ? C.dim : C.teal;
-      ctx.fillText(bad ? '!' : after ? `${i + 1}` : '✓', x + 22, y + 14);
-      para(ctx, line, x + 70, y + 10, maxW - 120, 32, after ? C.dim : C.text, 1.3, 600);
+      ctx.font = font(26, 700); ctx.fillStyle = bad ? C.coral : after || k.reading ? C.dim : C.teal; ctx.fillText(bad ? '!' : after || k.reading ? '·' : '✓', x + 22, y + 14);
+      para(ctx, k.reading ? 'reading…' : k.text, x + 70, y + 10, maxW - 120, 32, after || k.reading ? C.dim : C.text, 1.3, 600);
       y += h + 8;
-      if (bad && L.hint) { ctx.font = font(24, 700); ctx.fillStyle = C.coral; ctx.fillText('RE-CHECK THIS LINE', x + 70, y); y = para(ctx, L.hint, x + 70, y + 32, maxW - 90, 28, C.text, 1.3) + 14; }
+      if (bad && r.hint) { ctx.font = font(24, 700); ctx.fillStyle = C.coral; ctx.fillText('RE-CHECK THIS LINE', x + 70, y); y = para(ctx, r.hint, x + 70, y + 32, maxW - 90, 28, C.text, 1.3) + 14; }
     });
-    if (L.done) { ctx.font = font(32, 700); ctx.fillStyle = C.sage; ctx.fillText(`✓ ${L.praise || 'Correct, nice work'}`, x, y + 6); y += 60; }
+    if (r.correct && r.finished) { ctx.font = font(32, 700); ctx.fillStyle = C.sage; ctx.fillText('✓ Correct, nice work', x, y + 6); y += 60; }
   }
-  p.button('lstop', x, y + 10, 280, 80, 'Stop watching', toggleWatch, { kind: 'danger' });
-  if (L.bad >= 0) p.button('lex', x + 296, y + 10, 300, 80, 'Teach me this', () => openExplain({ n: L.n, expected: '', hint: L.hint }, { question: L.problem, answer: L.lines.join('  →  ') }));
+  p.button('lstop', x, y + 10, 220, 80, 'Hide', toggleWatch);
+  if (r && r.badLine >= 0) p.button('lex', x + 236, y + 10, 300, 80, 'Teach me this', () => openExplain(r, problemOf(r)));
   p.wantH = y + 130;
-  p.dirty = true; // keep the watching dot alive
 } });
 
 /* ---------- 3D model info ---------- */
 const modelPanel = mk({ w: 0.46, h: 0.3, minH: 0.2, title: '3D model', render(ctx, p) {
   const W = p.W, x = 36, maxW = W - 72, M = S.model; let y = 96;
-  if (M.busy) { p.wantH = para(ctx, M.busy, x, y, maxW, 30, C.amber, 1.3, 600) + 40; return; }
+  if (M.busy) { p.wantH = para(ctx, M.busy, x, y, maxW, 30, M.busy.startsWith('I see') ? C.text : C.amber, 1.3, 600) + 40; p.shimmerRect = { x: 20, y: 84, w: W - 40, h: p.wantH - 100 }; return; }
   if (M.err) y = para(ctx, M.err, x, y, maxW, 28, C.coral) + 10;
   if (M.spec) {
     y = para(ctx, M.spec.title || 'Your diagram', x, y, maxW, 32, C.text, 1.25, 700) + 8;
@@ -309,7 +319,8 @@ const DAY = (d) => d.toISOString().slice(0, 10);
 const planPanel = mk({ w: 0.6, h: 0.7, minH: 0.35, title: 'This week', render(ctx, p) {
   const W = p.W, x = 36, maxW = W - 72; let y = 96;
   if (!GC.getClientId() || !GC.signedIn()) { y = para(ctx, 'Sign in to Classroom on the start page and I\'ll plan your week from your real assignments.', x, y, maxW, 30, C.text); p.wantH = y + 40; return; }
-  if (S.planBusy) { p.wantH = para(ctx, S.planBusy, x, y, maxW, 32, C.amber, 1.3, 600) + 40; return; }
+  if (S.planBusy && !S.plan) { p.wantH = para(ctx, S.planBusy, x, y, maxW, 32, C.amber, 1.3, 600) + 40; p.shimmerRect = { x: 20, y: 84, w: W - 40, h: p.wantH - 100 }; return; }
+  if (S.planBusy) p.shimmerRect = { x: 20, y: 84, w: W - 40, h: 60 };
   if (S.planErr) y = para(ctx, S.planErr, x, y, maxW, 28, C.coral) + 10;
   const plan = S.plan, byId = Object.fromEntries(S.gc.list.filter((i) => i.type === 'work').map((i) => [i.id, i]));
   if (!plan) { p.button('pmk', x, y, 320, 84, 'Plan my week', () => makePlan(true), { kind: 'primary' }); p.wantH = y + 130; return; }
@@ -371,7 +382,7 @@ const workPanel = mk({ w: 0.52, h: 0.72, minH: 0.32, title: 'Worksheet', render(
   const Wk = S.work; if (!Wk.pages.length) p.wantH = 600; else p.wantH = 1150;
   ctx.font = font(30, 600); ctx.fillStyle = C.text; ctx.textBaseline = 'top';
   ctx.fillText(wrap(ctx, Wk.item?.title || 'No worksheet open', maxW)[0], x, y); y += 50;
-  if (Wk.busy) { para(ctx, Wk.busy, x, y, maxW, 28, C.amber, 1.3, 600); return; }
+  if (Wk.busy) { para(ctx, Wk.busy, x, y, maxW, 28, C.amber, 1.3, 600); p.shimmerRect = { x: 20, y: 84, w: W - 40, h: 160 }; return; }
   const img = Wk.pages[Wk.page];
   if (img) {
     const ih = Math.min(p.H - y - 130, maxW * img.height / img.width);
@@ -399,7 +410,7 @@ function weakSpots() {
 }
 const practicePanel = mk({ w: 0.6, h: 0.7, minH: 0.35, title: 'Practice', render(ctx, p) {
   const W = p.W, x = 36, maxW = W - 72, P = S.prac; let y = 96;
-  if (P.busy) { p.wantH = para(ctx, P.busy, x, y, maxW, 32, C.amber, 1.3, 600) + 40; return; }
+  if (P.busy) { p.wantH = para(ctx, P.busy, x, y, maxW, 32, C.amber, 1.3, 600) + 40; p.shimmerRect = { x: 20, y: 84, w: W - 40, h: p.wantH - 100 }; return; }
   if (P.err) y = para(ctx, P.err, x, y, maxW, 28, C.coral) + 10;
   const tests = S.gc.list.filter((i) => i.due && /test|quiz|exam|assessment/i.test(i.title) && i.due - Date.now() < 10 * 864e5 && i.due > Date.now());
   if (!P.quiz) {
@@ -434,7 +445,7 @@ const practicePanel = mk({ w: 0.6, h: 0.7, minH: 0.35, title: 'Practice', render
   if (!P.count) {
     p.button('qc', x, y + 6, 300, 84, P.result ? 'Check again' : 'Check my work', checkQuizAnswer, { kind: P.result?.correct ? 'normal' : 'primary' });
     p.button('qs', x + 316, y + 6, 240, 84, 'Show answer', () => { P.showAns = true; practicePanel.dirty = true; }, { disabled: P.showAns });
-    p.button('qn', W - 36 - 200, y + 6, 200, 84, 'Next ›', nextQuiz, { kind: P.result?.correct ? 'primary' : 'normal' });
+    p.button('qn', W - 36 - 200, y + 6, 200, 84, P.quiz.questions[P.i + 1] || P.streaming === false ? 'Next ›' : 'Writing…', nextQuiz, { kind: P.result?.correct ? 'primary' : 'normal', disabled: !P.quiz.questions[P.i + 1] && P.streaming !== false });
     y += 100;
   }
   p.wantH = y + 40;
@@ -527,42 +538,67 @@ function toggle(p) { p.show(!p.visible); if (p === keyPanel && p.visible) workPa
 if (S.key.text) keyPanel.show(true);
 
 /* ---------------- flows ---------------- */
+/* ---------------- the background tracker (on-device line finding + crop-only AI) ---------------- */
+let tracker = null, loggedWrong = new Set();
+function ensureTracker() {
+  if (tracker) return tracker;
+  tracker = new Tracker(video, { getKey: AI.getKey, onChange: onTrack });
+  tracker.keyText = () => S.key.text;
+  return tracker;
+}
+function onTrack(kind) {
+  const T = tracker;
+  if (kind === 'result' || kind === 'checked') {
+    S.results = T.results;
+    for (const r of T.results) if ((!r.correct && r.finished) || r.badLine >= 0) {
+      const id = r.n + '|' + (r.line?.text || r.answer);
+      if (!loggedWrong.has(id)) { loggedWrong.add(id); const pq = problemOf(r); logMistake({ question: pq.question, answer: r.line?.text || r.answer, expected: r.expected, hint: r.hint, topic: r.topic, from: 'page' }); }
+    }
+    const bad = T.results.filter((r) => r.badLine >= 0 || (!r.correct && r.finished));
+    S.status = bad.length ? `!${bad[0].n}: ${bad[0].badLine >= 0 ? 'a line needs a second look' : 'answer needs a second look'}${bad.length > 1 ? ` (+${bad.length - 1} more)` : ''}` : T.results.length ? 'Everything I can see so far is right' : S.status;
+  }
+  const busy = T.reading || T.checking ? 'busy' : '';
+  if (busy !== S.checking) { S.checking = busy; dock.dirty = true; }
+  if (kind === 'reading' && S.forceSnap) S.newLines = T.reading;
+  if (kind === 'result' || kind === 'checked') dock.dirty = true;
+  if (checkPanel.visible && (kind !== 'look' || S.forceSnap)) checkPanel.dirty = true;
+  if (livePanel.visible) livePanel.dirty = true;
+}
+/** Check page: the photo and every line outline appear at once; results stream in (or are already waiting). */
 async function onCheck() {
-  if (S.checking) return;
-  S.checkErr = ''; S.results = []; checkPanel.show(true);
-  for (let n = 3; n > 0; n--) { S.count = n; checkPanel.dirty = true; await sleep(700); }
-  S.count = 0;
+  S.checkErr = ''; checkPanel.show(true); if (S.live.on) toggleWatch();
+  const T = ensureTracker();
   try {
-    const shot = grab(); S.photo = shot; S.photoImg = await loadImg(shot);
-    S.checking = 'Reading your handwriting…'; dirtyAll();
-    const read = await AI.readPage(shot);
-    S.items = read.items;
-    if (!read.items.length) { S.checking = ''; S.checkErr = read.note ? `I can't see answers. I see: ${read.note}` : 'I couldn\'t find any answers. Move the page closer and add light.'; return dirtyAll(); }
-    S.checking = `Found ${read.items.length} answers. ${S.key.text ? 'Comparing with the key…' : 'Solving them to check…'}`; dirtyAll();
-    S.results = await AI.mark(read.items, S.key.text);
-    S.wrongPage = 0; S.checking = '';
-    for (const r of S.results.filter((x) => !x.correct)) { const it = S.items.find((i) => i.n === r.n) || {}; logMistake({ question: it.question, answer: it.answer, expected: r.expected, hint: r.hint, topic: r.topic, from: 'check' }); }
-    const wrong = S.results.filter((r) => !r.correct).length;
-    S.status = wrong ? `${wrong} answer${wrong > 1 ? 's' : ''} to look at again` : 'Everything on this page is right';
-  } catch (e) { S.checking = ''; S.checkErr = e.message; }
-  dirtyAll();
+    S.forceSnap = true;
+    S.snap = V.quickSnapshot(video); S.snapLines = []; checkPanel.dirty = true; // the photo, immediately
+    const lookP = T.look(true);
+    for (let i = 0; i < 60 && (!T.last || T.last.t < performance.now() - 1500); i++) await sleep(8);
+    if (T.last?.full) { S.snap = V.snapshot(T.last); S.snapLines = T.last.lines; checkPanel.dirty = true; } // + line outlines
+    await lookP;
+    if (T.last?.full) { S.snap = V.snapshot(T.last); S.snapLines = T.last.lines; }
+    S.results = T.results; S.wrongPage = 0;
+  } catch (e) { S.checkErr = e.message; }
+  S.forceSnap = false; dirtyAll();
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function dirtyAll() { panels.forEach((p) => { p.dirty = true; }); }
 
 let visual = null;
 async function openExplain(r, it, style, ask) {
-  S.exFor = r?.n; S.exResult = r; S.exItem = it; S.exBusy = ask ? `"${ask}"\n\nWorking it out…` : 'Working out the steps…'; S.exErr = ''; S.reply = '';
+  S.exFor = r?.n; S.exResult = r; S.exItem = it; S.exBusy = ask ? `"${ask}"` : 'Working out the steps…'; S.exErr = ''; S.reply = ''; S.ex = null; S.exStreaming = true;
   exPanel.show(true); dirtyAll(); clearVisual();
   // the graph takes the page panel's spot while explaining; Close brings the page back
   visHolder.position.copy(checkPanel.group.position); visHolder.quaternion.copy(checkPanel.group.quaternion); checkPanel.show(false);
   try {
-    S.ex = await AI.explain({ question: it?.question || '', answer: it?.answer || '', expected: r?.expected || '', hint: r?.hint || '', ask, style });
-    S.exStep = 0;
+    // words appear as they are written: step 1 shows while the rest is still coming
+    const final = await AI.explainStream({ question: [it?.question, it?.work].filter(Boolean).join('  →  '), answer: it?.answer || '', expected: r?.expected || '', hint: r?.hint || '', ask, style }, (part) => {
+      if (part.title || part.steps.length) { S.ex = part; if (S.exBusy) { S.exBusy = ''; S.exStep = 0; } exPanel.dirty = true; }
+    });
+    S.ex = final; S.exBusy = ''; S.exStreaming = false;
     visual = buildVisual(S.ex.visual);
     if (visual) { visual.userData.t0 = performance.now(); visHolder.add(visual); }
   } catch (e) { S.exErr = e.message; }
-  S.exBusy = ''; dirtyAll();
+  S.exBusy = ''; S.exStreaming = false; dirtyAll();
 }
 function clearVisual() { if (visual) { visHolder.remove(visual); visual.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose?.(); }); visual = null; } }
 function closeExplain() { if (S.board.on) closeBoard(); exPanel.show(false); checkPanel.show(!S.live.on); clearVisual(); S.ex = null; S.exFor = null; dirtyAll(); }
@@ -596,11 +632,10 @@ function setKeyText(text, name) {
   localStorage.setItem('hw.keyText', text); localStorage.setItem('hw.keyName', name);
 }
 async function scanKey() {
-  S.key.busy = 'Hold the key in front of you…'; keyPanel.dirty = true;
-  await sleep(1800);
+  S.key.busy = 'Reading the key…'; keyPanel.dirty = true;
   try {
-    const shot = grab(); S.key.pages = [await loadImg(shot)]; S.key.page = 0;
-    S.key.busy = 'Reading the key…'; keyPanel.dirty = true;
+    const a = await V.analyze(video, true); if (!a) throw new Error('The camera is not giving pictures.');
+    const shot = V.pageCrop(a, 1200); S.key.pages = [await loadImg(shot)]; S.key.page = 0; keyPanel.dirty = true;
     setKeyText(await AI.readKey([shot]), 'Scanned key'); S.key.busy = '';
   } catch (e) { S.key.busy = ''; S.status = '!' + e.message; }
   dirtyAll();
@@ -631,48 +666,19 @@ async function pdfToImages(blob) {
   }
   return out;
 }
-async function loadGc() {
+async function loadGc() { // shows the cached list instantly, refreshes behind it
+  if (!S.gc.list.length) S.gc.list = GC.cached();
   S.gc.busy = 'Loading your classes…'; S.gc.err = ''; gcPanel.dirty = true;
-  try { S.gc.list = await GC.loadClassroom(); S.gc.page = 0; } catch (e) { S.gc.err = e.message; }
-  S.gc.busy = ''; gcPanel.dirty = true;
+  try { S.gc.list = await GC.loadClassroom(); S.gc.page = Math.min(S.gc.page, 9); prefetchToday(); } catch (e) { if (!S.gc.list.length) S.gc.err = e.message; }
+  S.gc.busy = ''; dirtyAll();
 }
 
-/* ---------------- live pencil watch ---------------- */
-let watchTimer = null, lastThumb = null;
-function thumbDiff() { // cheap motion check so we only call the AI when the page changed
-  const c = thumbDiff.c ||= Object.assign(document.createElement('canvas'), { width: 48, height: 36 }), x = c.getContext('2d', { willReadFrequently: true });
-  x.drawImage(video, 0, 0, 48, 36); const d = x.getImageData(0, 0, 48, 36).data, g = new Uint8Array(48 * 36);
-  for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3;
-  let diff = 255; if (lastThumb) { diff = 0; for (let i = 0; i < g.length; i++) diff += Math.abs(g[i] - lastThumb[i]); diff /= g.length; }
-  return { diff, g };
-}
+/* ---------------- live pencil watch: the tracker runs all session; this only shows it ---------------- */
 function toggleWatch() {
-  const L = S.live;
-  if (L.on) { L.on = false; clearTimeout(watchTimer); livePanel.show(false); if (!S.ex && !S.model.spec) checkPanel.show(true); dirtyAll(); return; }
-  closeModel(); Object.assign(L, { on: true, problem: '', lines: [], bad: -1, hint: '', done: false, err: '', sig: '' }); lastThumb = null;
-  livePanel.group.position.copy(checkPanel.group.position); livePanel.group.quaternion.copy(checkPanel.group.quaternion);
-  checkPanel.show(false); livePanel.show(true); dirtyAll(); watchTick();
-}
-async function watchTick() {
-  const L = S.live; if (!L.on) return;
-  try {
-    const { diff, g } = video.videoWidth ? thumbDiff() : { diff: 0 };
-    if (diff > 2.2 && !L.busy) {
-      L.busy = true; lastThumb = g;
-      const r = await AI.watchRead(grab(1400));
-      const lines = (r.lines || []).filter((l) => l && l.trim()), sig = (r.problem || '') + '|' + lines.join('|');
-      if (lines.length && sig !== L.sig) {
-        const v = await AI.watchCheck(r.problem, lines);
-        const newBad = v.bad >= 0 && (v.bad !== L.bad || r.problem !== L.problem);
-        Object.assign(L, { n: r.n, problem: r.problem, lines, bad: v.bad ?? -1, hint: v.bad >= 0 ? v.hint : '', done: !!v.done && v.bad < 0, praise: v.praise || '', sig, err: '' });
-        if (newBad) { click(420); setTimeout(() => click(360), 120); logMistake({ question: r.problem, answer: lines[v.bad], expected: '', hint: v.hint, topic: v.topic, from: 'watch' }); }
-        if (L.done) click(1800);
-      }
-      L.busy = false;
-    }
-  } catch (e) { L.busy = false; L.err = e.message; }
-  livePanel.dirty = true;
-  if (L.on) watchTimer = setTimeout(watchTick, 2600);
+  S.live.on = !S.live.on;
+  if (S.live.on) { closeModel(); livePanel.group.position.copy(checkPanel.group.position); livePanel.group.quaternion.copy(checkPanel.group.quaternion); checkPanel.show(false); livePanel.show(true); }
+  else { livePanel.show(false); if (!S.ex && !S.model.spec) checkPanel.show(true); }
+  dirtyAll();
 }
 
 /* ---------------- page diagram -> 3D model ---------------- */
@@ -683,14 +689,16 @@ async function makeModel() {
   modelPanel.show(true); checkPanel.show(false);
   visHolder.position.copy(checkPanel.group.position); visHolder.quaternion.copy(checkPanel.group.quaternion);
   modelPanel.group.position.copy(checkPanel.group.position); modelPanel.group.quaternion.copy(checkPanel.group.quaternion); modelPanel.group.translateY(-0.33);
-  for (let n = 2; n > 0; n--) { M.busy = `Look at the diagram… ${n}`; dirtyAll(); await sleep(700); }
+  M.busy = 'Looking at the diagram…'; M.spec = null; M.err = ''; dirtyAll();
   try {
-    const shot = grab();
-    M.busy = 'Reading the diagram…'; dirtyAll();
-    const desc = await AI.describeDiagram(shot);
-    M.busy = 'Building it in 3D…'; dirtyAll();
+    // reuse the tracker's latest steady frame when it is fresh: no new capture, no wait
+    const T = tracker, fresh = T?.last && performance.now() - T.last.t < 700 && T.steady;
+    const a = fresh ? await V.ensureFull({ ...T.last, full: null }, video) : await V.analyze(video, true); // own frame copy: the tracker frees its frames if (!a) throw new Error('The camera is not giving pictures.');
+    const crop = V.pageCrop(a, 640, 0.78);
+    const desc = await AI.describeStream(crop, (t) => { M.busy = t; modelPanel.dirty = true; }); // first words in under a second
+    M.busy = desc + '\n\nBuilding it in 3D…'; modelPanel.dirty = true;
     const spec = await AI.diagramModel(desc);
-    M.spec = spec; M.err = '';
+    M.spec = spec;
     visual = buildVisual(spec.model);
     if (visual) { visual.userData.t0 = performance.now(); visHolder.add(visual); }
     else M.err = 'I couldn\'t turn that into a model. Try a clearer view of one diagram.';
@@ -705,43 +713,53 @@ function side(p) { const was = p.visible; [planPanel, gcPanel, practicePanel].fo
 /* ---------------- week plan + worksheets ---------------- */
 async function ensurePlan() {
   if (!GC.signedIn()) return;
-  if (!S.gc.list.length) await loadGc();
+  if (!S.gc.list.length) { S.gc.list = GC.cached(); if (!S.gc.list.length) await loadGc(); else loadGc(); }
   if (!S.plan || S.plan.made !== DAY(new Date())) await makePlan(false);
 }
 async function makePlan(force) {
   if (!GC.signedIn()) return;
   S.planBusy = 'Planning your week…'; S.planErr = ''; planPanel.dirty = true;
   try {
-    if (force || !S.gc.list.length) S.gc.list = await GC.loadClassroom();
+    if (force || !S.gc.list.length) S.gc.list = force ? await GC.loadClassroom() : (GC.cached().length ? GC.cached() : await GC.loadClassroom());
     const soon = Date.now() + 21 * 864e5;
     const pending = S.gc.list.filter((i) => i.type === 'work' && !i.done && (!i.due || i.due < soon))
       .map((i) => ({ id: i.id, title: i.title, course: i.course, due: i.due ? DAY(i.due) : null, overdue: !!(i.due && i.due < Date.now()), points: i.points || null, kind: i.workType }));
     if (!pending.length) { S.plan = { made: DAY(new Date()), note: 'Nothing left to do this week. Enjoy it, or get ahead with Practice.', days: [] }; }
     else { S.plan = await AI.planWeek(pending, DAY(new Date())); S.plan.made = DAY(new Date()); }
-    localStorage.setItem('hw.plan', JSON.stringify(S.plan));
+    localStorage.setItem('hw.plan', JSON.stringify(S.plan)); prefetchToday();
   } catch (e) { S.planErr = e.message; }
   S.planBusy = ''; dirtyAll();
+}
+const sheetCache = new Map(); // item id -> Promise<Image[]>, filled in the background
+function loadSheet(it) {
+  if (sheetCache.has(it.id)) return sheetCache.get(it.id);
+  const f = it.files.find((x) => x.kind === 'drive'); if (!f) return Promise.resolve(null);
+  const pr = GC.fetchDriveFile(f.id).then(async ({ blob, mime }) => {
+    const urls = mime === 'application/pdf' ? await pdfToImages(blob) : mime.startsWith('image/') ? [await blobToDataUrl(blob)] : null;
+    if (!urls) throw new Error(`Can't show ${mime} files here yet.`);
+    return Promise.all(urls.map(loadImg));
+  });
+  pr.catch(() => sheetCache.delete(it.id)); sheetCache.set(it.id, pr); return pr;
+}
+function prefetchToday() { // today's worksheets are already open by the time he asks for them
+  if (!GC.signedIn()) return;
+  const today = (S.plan?.days || []).find((d) => d.date === DAY(new Date()));
+  const ids = today ? today.tasks.map((t) => t.id) : S.gc.list.filter((i) => i.type === 'work' && !i.done).slice(0, 3).map((i) => i.id);
+  for (const id of ids) { const it = S.gc.list.find((i) => i.id === id); if (it) loadSheet(it).catch(() => {}); }
 }
 async function openWorksheet(it) {
   workPanel.show(true); keyPanel.show(false); S.hand = null;
   const Wk = S.work; Wk.item = it; Wk.pages = []; Wk.page = 0;
-  const f = it.files.find((x) => x.kind === 'drive');
-  if (!f) { Wk.busy = it.files.length ? 'This one is a link: open it in the Quest browser after you exit.' : 'No worksheet attached. Your teacher may have handed it out on paper.'; dirtyAll(); return; }
-  Wk.busy = `Opening ${f.title}…`; dirtyAll();
-  try {
-    const { blob, mime } = await GC.fetchDriveFile(f.id);
-    const urls = mime === 'application/pdf' ? await pdfToImages(blob) : mime.startsWith('image/') ? [await blobToDataUrl(blob)] : null;
-    if (!urls) throw new Error(`Can't show ${mime} files here yet.`);
-    Wk.pages = await Promise.all(urls.map(loadImg)); Wk.busy = '';
-  } catch (e) { Wk.busy = e.message; }
+  if (!it.files.some((x) => x.kind === 'drive')) { Wk.busy = it.files.length ? 'This one is a link: open it in the Quest browser after you exit.' : 'No worksheet attached. Your teacher may have handed it out on paper.'; dirtyAll(); return; }
+  Wk.busy = sheetCache.has(it.id) ? '' : 'Opening the worksheet…'; dirtyAll();
+  try { Wk.pages = (await loadSheet(it)) || []; Wk.busy = ''; } catch (e) { Wk.busy = e.message; }
   dirtyAll();
 }
 function startHandIn(it) { workPanel.show(true); keyPanel.show(false); S.hand = { item: it, shots: [], urls: [], confirm: false, msg: '', busy: false }; dirtyAll(); }
 async function handShot() {
   const H = S.hand;
-  for (let n = 3; n > 0; n--) { H.count = n; workPanel.dirty = true; await sleep(700); }
-  H.count = 0;
-  try { const u = grab(1800); H.urls.push(u); H.shots.push(await loadImg(u)); H.msg = ''; } catch (e) { H.msg = e.message; }
+  try { const a = await V.analyze(video, true); if (!a) throw new Error('The camera is not giving pictures.'); const u = V.pageCrop(a, 1800, 0.9); H.urls.push(u); H.shots.push(await loadImg(u)); H.msg = ''; click(1800); }
+  catch (e) { H.msg = e.message; }
   workPanel.dirty = true;
 }
 async function doHandIn() {
@@ -764,17 +782,24 @@ async function doHandIn() {
 
 /* ---------------- practice ---------------- */
 async function startQuiz() {
-  const P = S.prac; P.busy = 'Building a quiz from your mistakes…'; P.err = ''; practicePanel.dirty = true;
-  try { P.quiz = await AI.makeQuiz(weakSpots().slice(0, 4)); P.i = 0; P.score = 0; P.result = null; P.showAns = false; }
-  catch (e) { P.err = e.message; }
-  P.busy = ''; practicePanel.dirty = true;
+  const P = S.prac; P.busy = 'Building a quiz from your mistakes…'; P.err = ''; P.quiz = null; P.streaming = true; practicePanel.dirty = true;
+  try {
+    // question 1 shows as soon as it is written; the rest arrive while he works on it
+    await AI.quizStream(weakSpots().slice(0, 4), 5, (q, i) => {
+      if (i === 0) { P.quiz = { questions: [] }; P.i = 0; P.score = 0; P.result = null; P.showAns = false; P.busy = ''; }
+      P.quiz.questions.push(q); practicePanel.dirty = true;
+    });
+  } catch (e) { P.err = e.message; }
+  P.streaming = false; P.busy = ''; practicePanel.dirty = true;
 }
 async function checkQuizAnswer() {
   const P = S.prac, q = P.quiz.questions[P.i];
-  for (let n = 3; n > 0; n--) { P.count = n; practicePanel.dirty = true; await sleep(700); }
-  P.count = 0; P.busy = 'Reading your answer…'; practicePanel.dirty = true;
+  P.busy = 'Reading your answer…'; practicePanel.dirty = true;
   try {
-    const r = await AI.checkPractice(grab(), q);
+    const a = await V.analyze(video, true); if (!a) throw new Error('The camera is not giving pictures.');
+    const newest = [...a.lines].sort((m, n) => m.Y - n.Y).slice(-6); // only the newest working, cropped
+    if (!newest.length) throw new Error('I can\'t see your working. Look at the page and try again.');
+    const r = await AI.checkPracticeCrop(V.stack(a, newest), newest.length, q);
     if (r.correct && !P.result?.correct) { P.score++; for (const m of mistakes) if ((m.topic || '').toLowerCase() === (q.topic || '').toLowerCase()) m.fixed = (m.fixed || 0) + 1; localStorage.setItem('hw.mistakes', JSON.stringify(mistakes)); }
     if (!r.correct) logMistake({ question: q.q, answer: r.answer, expected: q.answer, hint: r.say, topic: q.topic, from: 'practice' });
     P.result = r;
@@ -817,19 +842,23 @@ async function boardPlay() {
   if (run === boardRun) { B.playing = false; boardPanel.dirty = true; }
 }
 async function askWhy(k, question) {
-  boardPause(); const B = S.board; B.k = k; B.busy = question ? `"${question}"…` : `Why step ${k + 1}?…`; boardPanel.dirty = true;
+  boardPause(); const B = S.board; B.k = k; B.busy = question ? `"${question}"` : `Why step ${k + 1}?`; boardPanel.dirty = true;
+  let speech = Promise.resolve(); const run = boardRun;
   try {
-    const r = await AI.whyStep(S.exItem?.question || S.ex.title, S.ex.steps, k, question);
-    B.notes[k] = r.board; B.busy = ''; boardPanel.dirty = true;
-    await AI.speak(r.say);
+    const r = await AI.whyStream(S.exItem?.question || S.ex.title, S.ex.steps, k, question,
+      (t) => { B.busy = t; boardPanel.dirty = true; },                                   // words on the board as they arrive
+      (sentence) => { speech = speech.then(() => run === boardRun && AI.speak(sentence)); }); // voice starts after the first sentence
+    B.notes[k] = r.board || r.say.slice(0, 60); boardPanel.dirty = true;
+    await speech;
   } catch (e) { B.busy = e.message; }
-  boardPanel.dirty = true;
+  B.busy = ''; boardPanel.dirty = true;
 }
 
 /* ---------------- render loop ---------------- */
 const input = new Input(renderer, scene, camera, panels);
 input.hands.forEach((h) => h.addEventListener('connected', (e) => { h.userData.handedness = e.data.handedness; }));
 input.grabbables = () => [visual];
+AI.setOnBusy((m) => { S.status = m ? '!' + m : S.status.replace(/^!Busy.*$/, ''); dock.dirty = true; });
 async function autopilot() { // sitting down: today's plan + the first worksheet, ready
   if (!GC.signedIn()) return;
   try {
@@ -844,9 +873,9 @@ let laidOut = false;
 renderer.setAnimationLoop((t, frame) => {
   if (renderer.xr.isPresenting && frame) {
     lastPose = frame.getViewerPose(renderer.xr.getReferenceSpace()) || lastPose;
-    if (lastPose && !laidOut) { layout(true); laidOut = true; autopilot(); }
+    if (lastPose && !laidOut) { layout(true); laidOut = true; autopilot(); ensureTracker().start(); }
   }
-  for (const p of panels) p.tick(t);
+  for (const p of panels) { p.tick(t); p.shimmer(p.visible ? p.shimmerRect : null); }
   // panels that measured their content grow or shrink (canvas px -> metres)
   for (const p of panels) if (p.wantH) { const m = Math.min(1.0, Math.max(p.minH || 0.2, p.wantH / 1600)); if (Math.abs(m - p.hM) > 0.02) p.resize(m); p.wantH = 0; }
   if (visual) {
@@ -856,7 +885,7 @@ renderer.setAnimationLoop((t, frame) => {
   if (renderer.xr.isPresenting) input.update(t);
   renderer.render(scene, camera);
 });
-renderer.xr.addEventListener('sessionend', () => { laidOut = false; if (S.live.on) toggleWatch(); AI.stopSpeaking(); document.body.classList.remove('in-xr'); refreshLobby(); });
+renderer.xr.addEventListener('sessionend', () => { laidOut = false; tracker?.stop(); if (S.live.on) toggleWatch(); AI.stopSpeaking(); document.body.classList.remove('in-xr'); refreshLobby(); });
 
 /* ---------------- lobby (2D page) ---------------- */
 async function enterAR() {
@@ -870,7 +899,15 @@ async function enterAR() {
   document.body.classList.add('in-xr');
 }
 function say(t) { $('#msg').textContent = t; }
+function speedCard() {
+  const box = $('#speed'); if (!box) return; const m = AI.metrics.slice(-60);
+  box.hidden = !m.length; if (!m.length) return;
+  const by = {}; for (const x of m) (by[x.name.replace(/\d+ lines?/, 'N lines')] ||= []).push(x);
+  const med = (a) => { const v = a.slice().sort((p, q) => p - q); return v[Math.floor(v.length / 2)]; };
+  box.querySelector('tbody').innerHTML = Object.entries(by).map(([k, a]) => `<tr><td>${k}</td><td>${a.length}</td><td class="${med(a.map((x) => x.ttft)) <= 1000 ? 'ok' : 'slow'}">${med(a.map((x) => x.ttft))} ms</td><td>${med(a.map((x) => x.total))} ms</td><td>${Math.round(med(a.map((x) => x.kb || 0)))} KB</td></tr>`).join('');
+}
 function refreshLobby() {
+  speedCard();
   const pend = JSON.parse(localStorage.getItem('hw.pending') || '[]'), box = $('#pending');
   box.hidden = !pend.length;
   box.querySelector('ul').innerHTML = pend.map((x, i) => `<li><a href="${x.link}" target="_blank" rel="noopener">${x.title.replace(/</g, '&lt;')}</a> <span style="color:var(--dim)">· ${x.course.replace(/</g, '&lt;')}</span> <button data-i="${i}" class="done">Done</button></li>`).join('');
@@ -915,14 +952,15 @@ $('#enter').onclick = enterAR;
 $('#pair').onclick = scanPair;
 $('#paste-go').onclick = async () => { if (!applyPair($('#paste').value)) return say('That doesn\'t look like a pairing code or a Groq key (gsk_…).'); $('#paste').value = ''; say(await AI.ping() ? 'Paired ✓ The AI is ready.' : 'Groq refused that key.'); };
 $('#gc-save').onclick = () => { GC.setClientId($('#gc-id').value); say('Client ID saved.'); refreshLobby(); };
-$('#gc-in').onclick = async () => { try { await GC.signIn(); say('Classroom connected ✓'); } catch (e) { say(e.message); } refreshLobby(); };
+$('#gc-in').onclick = async () => { try { await GC.signIn(); say('Classroom connected ✓ Loading your classes in the background…'); preloadClassroom(); } catch (e) { say(e.message); } refreshLobby(); };
+async function preloadClassroom() { if (!GC.signedIn()) return; try { S.gc.list = await GC.loadClassroom(); prefetchToday(); } catch {} }
 $('#cam').onchange = async (e) => { await startCamera(e.target.value).catch(() => say('That camera would not open.')); };
 $('#camtest').onclick = async () => { try { await startCamera($('#cam').value || undefined); await listCams(); const pv = $('#pv'); pv.srcObject = stream; pv.hidden = false; pv.play(); say('This is what Check page will see.'); } catch (e) { say('Camera blocked: ' + e.message); } };
 
 (async () => {
-  refreshLobby(); listCams();
+  refreshLobby(); listCams(); preloadClassroom();
   if (location.hash.startsWith('#pair=')) { applyPair(decodeURIComponent(location.hash.slice(6))); history.replaceState(null, '', location.pathname + location.search); }
   const ok = navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
   if (!ok) { $('#enter').disabled = true; $('#enter').textContent = 'Open this page in the Quest browser'; }
-  if (params.has('emulate')) window.__hw = { input, S, panels, visHolder, layout, onCheck, openExplain, dirtyAll, AI, scene, camera, renderer, toggleWatch, makeModel, openBoard, startQuiz, logMistake, mistakes, weakSpots, side, makePlan, startHandIn, buildVisual, get visual() { return visual; }, set visual(v) { visual = v; } };
+  if (params.has('emulate')) window.__hw = { get tracker() { return ensureTracker(); }, V, speedCard, input, S, panels, visHolder, layout, onCheck, openExplain, dirtyAll, AI, scene, camera, renderer, toggleWatch, makeModel, openBoard, startQuiz, logMistake, mistakes, weakSpots, side, makePlan, startHandIn, buildVisual, get visual() { return visual; }, set visual(v) { visual = v; } };
 })();
