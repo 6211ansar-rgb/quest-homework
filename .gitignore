@@ -8,3 +8,4 @@ test/shots-live/
 test/shots2/
 .base-ast/
 test/speed/
+test/core/

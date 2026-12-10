@@ -11,9 +11,16 @@ export function analyzePixels(px, W, H, prevGray) {
   if (x1 - x0 < W * 0.25 || y1 - y0 < H * 0.2) { x0 = 0; y0 = 0; x1 = W - 1; y1 = H - 1; }
   let ps = 0, pn = 0;
   for (let y = y0; y <= y1; y += 4) for (let x = x0; x <= x1; x += 4) { const v = g[y * W + x]; if (v > mean) { ps += v; pn++; } }
-  const paper = pn ? ps / pn : mean, inkT = paper * 0.62;
+  const paper = pn ? ps / pn : mean, inkT = paper * 0.62, edgeT = paper * 0.85;
   const ink = new Uint8Array(W * H), rows = new Uint16Array(H), m = 4;
-  for (let y = y0 + m; y <= y1 - m; y++) for (let x = x0 + m; x <= x1 - m; x++) if (g[y * W + x] < inkT) { ink[y * W + x] = 1; rows[y]++; }
+  // ink only counts inside the page on that row (a tilted page leaves dark table showing in the box corners)
+  for (let y = y0 + m; y <= y1 - m; y++) {
+    let l = -1, r = -1;
+    for (let x = x0; x <= x1; x++) if (g[y * W + x] > edgeT) { l = x; break; }
+    for (let x = x1; x >= x0; x--) if (g[y * W + x] > edgeT) { r = x; break; }
+    if (l < 0 || r - l < 20) continue;
+    for (let x = l + m + 2; x <= r - m - 2; x++) if (g[y * W + x] < inkT) { ink[y * W + x] = 1; rows[y]++; }
+  }
   const minInk = Math.max(2, (x1 - x0) * 0.004), bands = [];
   let start = -1, gap = 0;
   for (let y = y0; y <= y1 + 1; y++) {
@@ -29,7 +36,13 @@ export function analyzePixels(px, W, H, prevGray) {
     const pad = 6, box = { x: Math.max(0, lx - pad), y: Math.max(0, a - pad), w: Math.min(W, rx + pad) - Math.max(0, lx - pad), h: Math.min(H, b + pad) - Math.max(0, a - pad) };
     lines.push({ ...box, sig: signature(ink, W, box) });
   }
-  return { lines, paper: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, motion, gray: g };
+  // paper corners: extreme bright pixels along the diagonals (works for a tilted page)
+  let tl = null, tr = null, br = null, bl = null, a1 = 1e9, a2 = -1e9, a3 = -1e9, a4 = 1e9;
+  for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) if (g[y * W + x] > edgeT) {
+    const s1 = x + y, s2 = x - y;
+    if (s1 < a1) { a1 = s1; tl = [x, y]; } if (s1 > a3) { a3 = s1; br = [x, y]; } if (s2 > a2) { a2 = s2; tr = [x, y]; } if (s2 < a4) { a4 = s2; bl = [x, y]; }
+  }
+  return { lines, paper: { x: x0, y: y0, w: x1 - x0, h: y1 - y0, quad: tl ? [tl, tr, br, bl] : null }, motion, gray: g };
 }
 
 function signature(ink, W, b) {

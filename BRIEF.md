@@ -1,44 +1,52 @@
 ---
 type: spec
 status: active
-tags: [quest-3, webxr, homework, hand-tracking, google-classroom, groq]
-relatedTo: [quest-ideas-standard, math-teach]
+tags: [quest-3, webxr, homework, google-classroom, teacher-method, handwriting, voice, speed]
+relatedTo: [quest-homework-app, quest-ideas-standard, math-teach]
 ---
 
-# Quest Homework Assistant: brief
+# Homework Desk: brief (core spec, 2026-12-10)
 
-## Goal
-Ansar does homework in bed instead of at his PC. Wearing the Quest 3 in passthrough, he sees his
-real paper. The app floats the teacher's answer key (from Google Classroom) next to him, reads his
-handwriting through the headset cameras, flags only the wrong answers, and explains any step the
-way his math-teach skill does: a reason for every step, then a check that he understood.
+Ansar wears the Quest 3 in passthrough and does homework in bed or anywhere. This core spec comes first.
+The earlier feature list (watch, 3D, plan, practice, board) and the speed rules all still apply. He said
+"you got to be really considerate with these types of builds": every moment is designed on purpose.
 
-## Audience and feel
-Him, a high-school student, using it live. Calm, focused, premium: like a quiet study desk, not a game.
+## How he works
+- His math teacher posts lesson notes in Google Classroom, but not every time.
+- Homework is page and question numbers ("p.142 #5-12"). The questions are in his physical textbook.
+- He works with the book, her assignment and her lesson notes open together.
+- Each day differs: learning a lesson until it clicks, grinding homework, or English and other subjects.
 
-## Scope in
-- WebXR immersive-ar page (three.js) on HTTPS (GitHub Pages), opened in the Quest Browser.
-- Hands only: pinch-to-press, poke buttons, pinch-and-drag a panel's grab bar to move it.
-- Camera: `getUserMedia` passthrough cameras (Quest Browser 40.1+, Horizon OS v74+).
-- Check: photo of the page goes to a vision model, which reads every answer, compares it with the key
-  (or solves the problem itself when there's no key), and returns marks drawn on the photo.
-- Explain: the steps, each with its reason, plus a 3D visual (a function graph, a surface, or a diagram)
-  and an "explain it back" check question.
-- Classroom: assignments, due dates, attachments; open the answer key file (PDF/image/Doc) as a panel.
-- Voice: hold the Ask button and speak a question about the current problem.
+## The flow, moment by moment
+1. **Session start.** He says (or picks) what he wants to get done and which resources he'll use. The app
+   understands it ("Math homework, p.142 #5-12, with today's notes"), finds the matching Classroom
+   assignment and lesson notes, and lays them out around the book: notes on one side, the assignment on
+   the other, the current question in front, his paper below.
+2. **Find the question in the book.** From "p.142 #5-12", the camera finds that page, reads where each
+   question is, shows the one he's on, follows him to the next, and always knows the current one (from
+   what he's writing on his paper and which answers are done).
+3. **Teach her way.** Her notes are read into a method profile: her steps, wording, notation and layout.
+   Every explanation, hint and written step uses it. With no notes for a lesson, it uses her earlier
+   notes for the unit or asks him, and it always says which notes it's using.
+4. **"I'm stuck" by voice.** "Help with the next step" / "help me finish this". The next step appears
+   as handwriting on his actual paper, under his last line, at his line spacing and left margin,
+   drawn stroke by stroke. Her method; one step at a time unless he asks for more.
+5. **Lesson mode.** Walks through her notes interactively with visuals; checks he understands each
+   part (his math-teach style: a reason for every step) before moving on.
+6. **Other subjects.** English (reading, essays) and others: the tools change to fit the subject.
 
-## Scope out (for now)
-Writing his answers for him; anything outside Classroom; non-Quest headsets.
-
-## Must keep
-Hand tracking quality, readable handwriting capture, an answer key beside him, only wrong answers flagged.
+## Hard rules
+- Speed: something visible within 200 ms of any action; first words within 1 s, streamed; on-device
+  first, crops only; background loading and checking; time to first word logged and shown.
+- Voice is the main input; hands (poke/pinch) always work too. Never act on chatter that isn't a command.
+- Never invent her method: when it guesses, it says so.
+- Handwriting on paper: needs a one-time paper calibration (touch two corners). Honest about accuracy.
 
 ## Done means
-- Live HTTPS link that loads, enters AR and shows every panel (tested in the WebXR emulator here; the
-  headset was not connected during the build).
-- AI check and explain verified on a real handwritten-style test image from the PC.
-- A short list of what only he can do: pair the AI key, create a Google OAuth client, sign in, wear it.
+Every moment above works in the headset emulator with fake camera pages (book page, his paper, her
+notes), measured speed shown, published at https://6211ansar-rgb.github.io/quest-homework/, and a
+clear list of what still needs the real headset (paper alignment, real textbook pages, his voice).
 
 ## Open questions
-- Does his school's Google Workspace allow a personal OAuth app to read Classroom? If not, the fallback
-  is scanning the key (paper or PC screen) or AI-only marking.
+- Paper alignment accuracy on the real headset (the browser gives camera pictures but no camera
+  position or lens data, so alignment uses his fingertip on two paper corners).

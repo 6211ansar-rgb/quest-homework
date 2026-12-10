@@ -56,17 +56,31 @@ export class Tracker {
 
   async read(a, lines) {
     await V.ensureFull(a, this.video);
-    const batch = lines.slice(0, 10), url = V.stack(a, batch);
+    const batch = lines.slice(0, 12), rest = lines.slice(12), url = V.stack(a, batch);
     this.reading++; this.onChange?.('reading');
     try {
-      await AI.readLines(url, batch.length, (i, text) => { if (batch[i]?.known) { batch[i].known.text = text; batch[i].known.reading = false; this.onChange?.('line'); } });
+      await AI.readLines(url, batch.length, (i, text) => {
+        const k = batch[i]?.known; if (!k) return;
+        const m = /^\[(p|h)\]\s*/i.exec(text); k.kind = m ? m[1].toLowerCase() : 'h'; k.text = m ? text.slice(m[0].length) : text; k.reading = false; this.onChange?.('line');
+      });
     } catch (e) { batch.forEach((l) => { if (l.known) { l.known.reading = false; l.known.err = true; } }); this.error = e.message; }
     batch.forEach((l) => { if (l.known) l.known.reading = false; });
-    this.reading--; this.check(false);
+    this.reading--; if (rest.length) return this.read(a, rest); this.check(false);
   }
 
   /** Lines of the page as currently seen, top to bottom, with their text. */
-  pageLines() { return (this.last?.lines || []).filter((l) => l.known).sort((p, q) => p.Y - q.Y).map((l) => l.known); }
+  /** A line counts as textbook only when the reader called it print AND the frame looks like a book page
+   *  (several printed lines, or numbered questions). One misjudged line never hides his work. */
+  isBook(l) {
+    if (l.known?.kind !== 'p') return false;
+    const ls = (this.last?.lines || []).filter((x) => x.known?.kind === 'p');
+    return ls.length >= 4 || ls.filter((x) => /^\(?\d{1,3}[.)](?!\d)\s/.test(x.known.text.trim())).length >= 2;
+  }
+  pageLines() { return (this.last?.lines || []).filter((l) => l.known && !this.isBook(l)).sort((p, q) => p.Y - q.Y).map((l) => l.known); }
+  /** Printed (textbook) lines in view, top to bottom, with their frame boxes. */
+  printed() { return (this.last?.lines || []).filter((l) => this.isBook(l)).sort((p, q) => p.Y - q.Y); }
+  /** His handwriting lines in view with their frame boxes. */
+  written() { return (this.last?.lines || []).filter((l) => l.known && !this.isBook(l)).sort((p, q) => p.Y - q.Y); }
 
   async check(force) {
     const lines = this.pageLines().filter((k) => k.text && k.text !== '?'), sig = lines.map((k) => k.text).join('\n');
@@ -74,6 +88,7 @@ export class Tracker {
     this.checking = true; this.checkedSig = sig; this.onChange?.('checking');
     const fresh = [];
     try {
+      if (this.subject && this.subject() !== 'math') { this.checking = false; return; } // other subjects: feedback on request, not line checking
       await AI.checkLines(lines.map((k) => k.text), this.keyText?.() || '', (r) => {
         r.line = r.badLine >= 0 ? lines[r.badLine] : null; r.lines = lines;
         fresh.push(r); this.results = [...fresh, ...this.results.filter((o) => !fresh.some((f) => f.n === o.n))]; this.onChange?.('result');

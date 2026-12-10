@@ -165,10 +165,11 @@ export async function checkReply(check, reply) {
 /** Speech to text for the hold-to-ask button. */
 export async function transcribe(blob) {
   const fd = new FormData();
-  fd.append('file', blob, 'ask.webm');
+  fd.append('file', blob, /wav/.test(blob.type) ? 'ask.wav' : 'ask.webm');
   fd.append('model', MODELS.speech);
   fd.append('language', 'en');
-  const r = await fetch(`${API}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${getKey()}` }, body: fd });
+  const t0 = performance.now(), r = await fetch(`${API}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${getKey()}` }, body: fd });
+  record({ name: 'hear voice', model: MODELS.speech, ttft: Math.round(performance.now() - t0), total: Math.round(performance.now() - t0), kb: Math.round(blob.size / 1024), stream: false });
   if (!r.ok) throw new Error(`Speech error ${r.status}`);
   return (await r.json()).text.trim();
 }
@@ -307,7 +308,8 @@ export async function whyStep(problem, steps, k, question) {
 /* speech: Groq Orpheus when the account has accepted its terms, else the headset's own voice */
 let ttsOk = localStorage.getItem('hw.tts') !== 'no', voice = localStorage.getItem('hw.voice') || 'tara';
 let current = null;
-export function stopSpeaking() { if (current) { current.pause(); current = null; } speechSynthesis?.cancel?.(); }
+export let speaking = false;
+export function stopSpeaking() { speaking = false; if (current) { current.pause(); current = null; } speechSynthesis?.cancel?.(); }
 /** Speak text; resolves when finished (or after a reading-time estimate if muted). */
 export async function speak(text, onStart) {
   stopSpeaking();
@@ -318,7 +320,7 @@ export async function speak(text, onStart) {
         body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', input: spoken.slice(0, 1000), voice, response_format: 'wav' }) });
       if (r.ok) {
         const a = new Audio(URL.createObjectURL(await r.blob())); current = a;
-        return await new Promise((res) => { a.onended = res; a.onerror = res; a.onplay = () => onStart?.(a.duration); a.play().catch(res); });
+        speaking = true; try { return await new Promise((res) => { a.onended = res; a.onerror = res; a.onplay = () => onStart?.(a.duration); a.play().catch(res); }); } finally { speaking = false; }
       }
       const err = await r.text();
       if (/terms|model_terms_required|not found|does not exist/i.test(err)) { ttsOk = false; localStorage.setItem('hw.tts', 'no'); }
@@ -327,7 +329,8 @@ export async function speak(text, onStart) {
     } catch {}
   }
   if (window.speechSynthesis) {
-    return new Promise((res) => {
+    speaking = true;
+    return new Promise((res0) => { const res = () => { speaking = false; res0(); };
       const u = new SpeechSynthesisUtterance(spoken); u.rate = 1.0;
       const en = speechSynthesis.getVoices().find((v) => /en[-_]/i.test(v.lang)); if (en) u.voice = en;
       u.onstart = () => onStart?.(spoken.length / 14); u.onend = res; u.onerror = res; speechSynthesis.speak(u);
@@ -345,12 +348,13 @@ const split = (l) => l.split('||').map((x) => x.trim());
 
 /** Read stacked line strips. onLine(index, text) fires per line as it streams. */
 export async function readLines(stripUrl, count, onLine) {
+  if (window.__fakeRead) { const out = window.__fakeRead(count); out.forEach((t, i) => onLine?.(i, t)); return out; } // test hook (only when a test sets it)
   const seen = new Set();
   const text = await streamChat({
     model: MODELS.vision, max_tokens: 60 * count + 100, reasoning_effort: 'none',
     messages: [{ role: 'user', content: [
       { type: 'text', text: `This image is ${count} handwritten line${count > 1 ? 's' : ''} of homework stacked top to bottom (thin gray rules between them). ` +
-        `Transcribe each strip exactly, mistakes included, one per output line, as "L1: ...", "L2: ..." up to L${count}. Write "L3: ?" for a strip you can't read. Nothing else. ` + MATH_STYLE },
+        `Transcribe each strip exactly, mistakes included, one per output line, as "L1: [h] ..." for handwriting or "L1: [p] ..." for printed text (a textbook), up to L${count}. Keep every number on the line, including page numbers at the far left or right. Write "L3: ?" for a strip you can't read. Nothing else. ` + MATH_STYLE },
       { type: 'image_url', image_url: { url: stripUrl } },
     ] }],
   }, `read ${count} line${count > 1 ? 's' : ''}`, (t) => {
@@ -409,7 +413,7 @@ export function parseExplain(t, final) {
 // Each Groq model has its own free budget (8,000 tokens/min), so jobs are spread: vision reads on Qwen,
 // checking + explaining on the big GPT-OSS, quick spoken answers on the small one.
 export const EXPLAIN_MODEL = { model: MODELS.reason, reasoning_effort: 'low' };
-export async function explainStream({ question, answer, expected, hint, ask, style }, onPartial) {
+export async function explainStream({ question, answer, expected, hint, ask, style, method }, onPartial) {
   const text = await streamChat({
     ...EXPLAIN_MODEL, max_tokens: 1400,
     messages: [
@@ -417,7 +421,7 @@ export async function explainStream({ question, answer, expected, hint, ask, sty
         'You are a patient math tutor for a high-school student. Give the reason for every step, one idea per step, start from what the student did and name exactly where it went wrong, never skip algebra, and end by checking understanding. ' +
         (style === 'different' ? 'The first explanation did not land: use a different angle (a picture, a simpler number example, or working backwards). ' : '') +
         'Write ONLY these lines, in this order, each on its own line:\nTITLE: short title\nMISTAKE: one sentence on where they went wrong (or leave empty)\nSTEP: the math line || why it is allowed, one or two sentences\n(repeat STEP for every step)\n' +
-        'VISUAL: one-line JSON. Required whenever the problem has an equation, function, graph, slope, geometry or inequality; null only for pure arithmetic. ' + VISUAL_SPEC + ' For an equation in one variable, graph both sides as two functions so the crossing is the solution.\nCHECK: a short question for the student || its answer || a hint\nIDEA: one-sentence big idea. ' + MATH_STYLE },
+        'VISUAL: one-line JSON. Required whenever the problem has an equation, function, graph, slope, geometry or inequality; null only for pure arithmetic. ' + VISUAL_SPEC + ' For an equation in one variable, graph both sides as two functions so the crossing is the solution.\nCHECK: a short question for the student || its answer || a hint\nIDEA: one-sentence big idea. ' + MATH_STYLE + methodBlock(method) },
       { role: 'user', content: JSON.stringify({ question, studentAnswer: answer, correctAnswer: expected, markerHint: hint, studentQuestion: ask || '' }) },
     ],
   }, 'explain', (t) => onPartial?.(parseExplain(t, false)));
@@ -486,4 +490,109 @@ export async function describeStream(stripOrPageUrl, onText) {
       { type: 'image_url', image_url: { url: stripOrPageUrl } },
     ] }],
   }, 'describe diagram', onText);
+}
+
+
+/* ================= core spec: session, her method, next step, lesson, other subjects ================= */
+/** "Math homework p.142 #5-12 with today's notes" -> a plan. */
+export async function parseSession(said, assignments) {
+  const out = await chat({
+    model: MODELS.fast, reasoning_effort: 'low', response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: 'Turn a student\'s spoken plan for a homework session into JSON {"subject":"math|english|science|history|other","mode":"homework|lesson|reading|essay|study","page":142,"questions":[5,6,7],"assignmentId":"id of the matching assignment or empty","useNotes":"today|unit|none","summary":"short plan in his words, e.g. Math homework: p.142 #5-12"}. ' +
+        'Expand ranges ("5 to 12", "#5-12") into every number; "odd"/"evens" filter them. Pick the assignment whose title or description matches the page or topic, else the soonest-due one in that subject. If he gave no page, use the matched assignment\'s text to fill page and questions.' },
+      { role: 'user', content: JSON.stringify({ said, assignments }) },
+    ],
+  }, 'plan session');
+  return json(out);
+}
+
+/** Read her lesson notes (page images) into a method profile: steps, wording, notation, worked examples. */
+export async function learnMethod(pageUrls, title) {
+  const text = await chat({
+    model: MODELS.vision, reasoning_effort: 'none', max_tokens: 3000,
+    messages: [{ role: 'user', content: [
+      { type: 'text', text: 'These are a teacher\'s lesson notes. Transcribe them faithfully, keeping her exact wording, notation, layout of worked examples (line by line) and any boxed rules or steps. ' + MATH_STYLE },
+      ...pageUrls.slice(0, 5).map((u) => ({ type: 'image_url', image_url: { url: u } })),
+    ] }],
+  }, 'read notes');
+  const out = await chat({
+    model: MODELS.reason, reasoning_effort: 'low', response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: 'From a teacher\'s lesson notes, write her method profile so a tutor can teach EXACTLY her way. JSON {"lesson":"","unit":"","topics":[""],"steps":["her procedure, her order, her words"],"wording":["phrases she uses, verbatim"],"notation":["how she writes things, e.g. writes ∴, boxes the answer, labels steps"],"layout":"how a worked solution is laid out line by line","examples":[{"problem":"","lines":["her worked lines"]}],"sections":[{"title":"","points":["the teaching points of that part"]}]}. Only use what is in the notes.' },
+      { role: 'user', content: `TITLE: ${title}\n\n${text}` },
+    ],
+  }, 'learn method');
+  return { ...json(out), source: title, raw: text.slice(0, 6000) };
+}
+
+export const methodBlock = (m) => !m ? '' :
+  `\nTEACHER'S METHOD (from her notes "${m.source}"; follow her steps, wording and notation exactly, never a generic method):\n` +
+  JSON.stringify({ steps: m.steps, wording: m.wording, notation: m.notation, layout: m.layout, examples: (m.examples || []).slice(0, 2) }) + '\n';
+
+/** The next line(s) of his solution, continuing his own working, her way. */
+export async function nextLines({ question, lines, method, all }, onText) {
+  const text = await streamChat({
+    model: MODELS.reason, reasoning_effort: 'low', max_tokens: 900,
+    messages: [
+      { role: 'system', content:
+        'You continue a student\'s handwritten math solution on their own paper. Read the question and their lines so far. ' +
+        (all ? 'Write every remaining line needed to finish, ' : 'Write ONLY the single next line (one step), ') +
+        'exactly as it should be written on paper, continuing from their last line, in the teacher\'s method and notation. If a line of theirs is wrong, the next line is the corrected version of that line. ' +
+        'Output format: each line as "W: <math line as written>" then "WHY: <one short reason in her wording>". Nothing else. ' + MATH_STYLE + methodBlock(method) },
+      { role: 'user', content: JSON.stringify({ question, theirLines: lines }) },
+    ],
+  }, all ? 'finish steps' : 'next step', onText);
+  return parseSteps(text);
+}
+/** Tolerant: "W:", "**W:**", "- W -", numbered, or (fallback) plain lines. */
+export function parseSteps(text) {
+  const out = []; let cur = null;
+  for (const raw of text.split('\n')) {
+    const l = raw.replace(/[*_`]/g, '').trim(); if (!l) continue;
+    const m = /^(?:\d+[.)]\s*)?(W|WHY|Line|Step|Reason)\s*[:：\-–]\s*(.*)$/i.exec(l);
+    if (m && /^(w|line|step)$/i.test(m[1])) { cur = { line: m[2].trim(), why: '' }; out.push(cur); }
+    else if (m && cur) cur.why = m[2].trim();
+  }
+  if (!out.length) { const plain = text.split('\n').map((x) => x.replace(/[*_`]/g, '').trim()).filter((x) => x && /[=<>]/.test(x)); if (plain[0]) out.push({ line: plain[0], why: '' }); }
+  return out;
+}
+
+/** Lesson mode: one part of her notes at a time, streamed, with a visual and a check question. */
+export async function lessonPart(method, k, prior, onText) {
+  const sec = (method.sections || [])[k];
+  const text = await streamChat({
+    model: MODELS.reason, reasoning_effort: 'low', max_tokens: 1200,
+    messages: [
+      { role: 'system', content: 'Teach ONE part of the teacher\'s lesson to a high-school student, her way: her wording, her notation, her worked example layout. A reason for every step. Then check understanding. ' +
+        'Write ONLY these lines: "SAY: ..." (2-4 short sentences, spoken), "STEP: math line || why" (repeat, from her example), "VISUAL: one-line JSON or null" (' + VISUAL_SPEC + '), "CHECK: question || answer || hint". ' + MATH_STYLE + methodBlock(method) },
+      { role: 'user', content: JSON.stringify({ part: sec, partNumber: k + 1, of: (method.sections || []).length, alreadyCovered: prior }) },
+    ],
+  }, 'lesson part', onText);
+  return parseLesson(text, true);
+}
+export function parseLesson(t, final) {
+  const o = { say: '', steps: [], visual: null, check: null };
+  const lines = t.split('\n');
+  lines.forEach((l, i) => {
+    const partial = i === lines.length - 1 && !final, m = /^(SAY|STEP|VISUAL|CHECK):\s*(.*)$/.exec(l.trim()); if (!m) return;
+    if (m[1] === 'SAY') o.say += (o.say ? ' ' : '') + m[2]; else if (m[1] === 'STEP') { const [d, w] = split(m[2]); o.steps.push({ do: d, why: w || '' }); }
+    else if (m[1] === 'VISUAL' && !partial) { try { o.visual = JSON.parse(m[2]); } catch {} }
+    else if (m[1] === 'CHECK' && !partial) { const [q, a, h] = split(m[2]); o.check = { question: q, answer: a, hint: h }; }
+  });
+  return o;
+}
+
+/** English and other subjects: feedback on his writing, or help with what he's reading. */
+export async function subjectHelp({ subject, mode, task, printed, written, ask, notes }, onText) {
+  return streamChat({
+    model: MODELS.reason, reasoning_effort: 'low', max_tokens: 900,
+    messages: [
+      { role: 'system', content: `You are a ${subject} tutor for a high-school student in ${mode} mode. ` +
+        (mode === 'essay' ? 'Give feedback on his writing: thesis, evidence, explanation, structure, then 1-2 sentence-level fixes. Quote his words. Never rewrite the essay for him. ' :
+         mode === 'reading' ? 'Help him understand what he is reading: plain-language meaning, key ideas, any hard words, one question to think about. ' : 'Help him with what he asks, step by step, checking understanding. ') +
+        (notes ? `Follow the teacher's notes/rubric: ${notes.slice(0, 2500)} ` : '') + 'Short paragraphs. Speak to him directly.' },
+      { role: 'user', content: JSON.stringify({ task, textOnPage: printed, hisWriting: written, question: ask || '' }) },
+    ],
+  }, `${subject} help`, onText);
 }

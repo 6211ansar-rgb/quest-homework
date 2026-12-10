@@ -77,13 +77,13 @@ export async function loadClassroom() {
     const sub = Object.fromEntries((subs.studentSubmissions || []).map((x) => [x.courseWorkId, x]));
     for (const w of cw.courseWork || []) {
       const sb = sub[w.id];
-      out.push({ type: 'work', id: w.id, courseId: c.id, course: c.name, title: w.title, due: due(w), updated: new Date(w.updateTime), files: files(w.materials), link: w.alternateLink,
+      out.push({ type: 'work', id: w.id, courseId: c.id, course: c.name, title: w.title, text: (w.description || '').slice(0, 600), due: due(w), updated: new Date(w.updateTime), files: files(w.materials), link: w.alternateLink,
         state: sb?.state || 'NEW', late: !!sb?.late, subId: sb?.id, done: ['TURNED_IN', 'RETURNED'].includes(sb?.state), workType: w.workType, points: w.maxPoints });
     }
-    for (const m of mats.courseWorkMaterial || []) out.push({ type: 'material', course: c.name, title: m.title, updated: new Date(m.updateTime), files: files(m.materials), link: m.alternateLink, key: KEYWORDS.test(m.title) });
+    for (const m of mats.courseWorkMaterial || []) out.push({ type: 'material', id: m.id, courseId: c.id, course: c.name, title: m.title, text: (m.description || '').slice(0, 400), updated: new Date(m.updateTime), files: files(m.materials), link: m.alternateLink, key: KEYWORDS.test(m.title) });
     for (const a of ann.announcements || []) {
       const f = files(a.materials);
-      if (f.length) out.push({ type: 'post', course: c.name, title: (a.text || 'Post').split('\n')[0].slice(0, 80), updated: new Date(a.updateTime), files: f, link: a.alternateLink, key: KEYWORDS.test(a.text || '') });
+      if (f.length) out.push({ type: 'post', id: a.id, courseId: c.id, text: (a.text || '').slice(0, 400), course: c.name, title: (a.text || 'Post').split('\n')[0].slice(0, 80), updated: new Date(a.updateTime), files: f, link: a.alternateLink, key: KEYWORDS.test(a.text || '') });
     }
   }));
   out.sort((a, b) => (b.key - a.key) || (b.updated - a.updated));

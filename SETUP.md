@@ -41,6 +41,21 @@ in your Drive and tries to turn the work in. Google only lets outside apps attac
 assignments that the same app created, so for your teachers' assignments the last step is yours:
 the start page lists them under **Finish handing in** (open it, Add, Google Drive, pick the photos, Turn in).
 
+## How a session goes
+1. Put the headset on and press **Start homework**. Say what you want to do: "math homework, page 142,
+   5 to 12, with today's notes" (or tap one of the suggestions). It shows the plan and starts in 3 s.
+2. Her notes open on one side (it learns her steps and wording from them), the assignment on the
+   other, and the question you're on in front. Look at your textbook page once so it finds the questions.
+3. Stuck? Say **"help with the next step"** or **"help me finish this"**. The first time, it asks you to
+   touch three corners of your page (top-left, top-right, bottom-left): move your fingertip to each
+   corner and hold still until the ring fills. Then it writes the next line under yours, her way.
+   Say **"paper moved"** if you move the sheet, **"erase that"** to remove the writing.
+4. **"Teach me"** walks through her notes part by part and checks you get each one (answer out loud).
+5. English and other subjects: say "English reading" or "English essay"; the tools change to fit.
+
+If she didn't post notes, it uses her latest notes for that class and says so, or you can look at her
+notes in your binder and press **Scan notes**.
+
 ## Using it
 - Poke buttons with a fingertip, or point and pinch from further away.
 - Pinch the bar on top of any panel to move it.

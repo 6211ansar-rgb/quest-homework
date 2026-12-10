@@ -5,6 +5,8 @@ import * as GC from './classroom.js';
 import { buildVisual } from './viz.js';
 import * as V from './vision.js';
 import { Tracker } from './tracker.js';
+import { initCore } from './core.js';
+import { parse as parseVoice } from './voice.js';
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -76,19 +78,22 @@ const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
   const busy = !!S.checking;
   row(58, 108, [
     ['check', busy ? 'Checking…' : 'Check page', onCheck, { kind: 'primary', disabled: busy }],
-    ['watch', S.live.on ? 'Stop watching' : 'Watch me', toggleWatch, { kind: S.live.on ? 'danger' : 'normal' }],
-    ['model', S.model.busy ? 'Building…' : '3D model', makeModel, { disabled: !!S.model.busy }],
+    ['next', S.core?.q.busy ? 'Writing…' : 'Next step', () => core.nextStep(false), { disabled: !!S.core?.q.busy }],
     ['ask', S.recording ? 'Stop & send' : S.askBusy ? 'Thinking…' : 'Ask', onAsk, { kind: S.recording ? 'danger' : 'normal', disabled: !!S.askBusy }],
+    ['model', S.model.busy ? 'Building…' : '3D model', makeModel, { disabled: !!S.model.busy }],
   ]);
   row(180, 84, [
-    ['key', keyPanel.visible ? 'Hide key' : 'Key', () => toggle(keyPanel), { px: 27 }],
-    ['plan', 'Week plan', () => side(planPanel), { px: 27 }],
-    ['gc', 'Classroom', () => { side(gcPanel); if (gcPanel.visible && !S.gc.list.length) loadGc(); }, { px: 27 }],
-    ['prac', 'Practice', () => side(practicePanel), { px: 27 }],
-    ['re', 'Recenter', () => layout(true), { px: 27 }],
+    ['notes', 'Her notes', () => toggle(core.panels.notesPanel), { px: 26 }],
+    ['watch', S.live.on ? 'Hide watch' : 'Watch', toggleWatch, { px: 26 }],
+    ['plan', 'Week plan', () => side(planPanel), { px: 26 }],
+    ['gc', 'Classroom', () => { side(gcPanel); if (gcPanel.visible && !S.gc.list.length) loadGc(); }, { px: 26 }],
+    ['prac', 'Practice', () => side(practicePanel), { px: 26 }],
+    ['re', 'Recenter', () => layout(true), { px: 26 }],
   ]);
   ctx.font = font(24, 500); ctx.fillStyle = S.status.startsWith('!') ? C.coral : C.dim; ctx.textBaseline = 'top';
-  const st = S.status.replace(/^!/, '') || (S.key.text ? `Key loaded: ${S.key.name || 'answer key'}` : 'No key yet: I\'ll solve the questions myself to mark them.');
+  const K = S.core, vs = K ? { ready: 'Listening', hearing: 'Hearing you…', thinking: 'Got it…', muted: 'Voice muted', off: '' }[K.voiceState] : '';
+  const heard = K?.heard && performance.now() - (K.heardAt || 0) < 6000 ? ` · "${K.heard}"${K.heardCmd ? '' : ' (not a command)'}` : '';
+  const st = S.status.replace(/^!/, '') || (vs ? vs + heard : '') || (S.key.text ? `Key loaded: ${S.key.name || 'answer key'}` : 'No key yet: I\'ll solve the questions myself to mark them.');
   const last = AI.metrics[AI.metrics.length - 1];
   const sp = last ? `${last.name}: first word ${last.ttft} ms` : '';
   ctx.font = font(22, 600); const spW = sp ? ctx.measureText(sp).width : 0;
@@ -145,7 +150,8 @@ const checkPanel = mk({ w: 0.62, h: 0.42, minH: 0.2, title: 'Your page', render(
 } });
 /** The problem a result belongs to, as {question, answer} for Explain. */
 function problemOf(r) {
-  const ls = (r.lines || []).slice(Math.max(0, r.from), r.to >= 0 ? r.to + 1 : undefined).map((k) => k.text);
+  const all = r.lines || [], starts = (S.results || []).filter((x) => x.from >= 0 && x.lines === all).map((x) => x.from).sort((a, b) => a - b), from = Math.max(0, r.from);
+  const ls = all.slice(from, starts.find((f) => f > from) ?? all.length).map((k) => k.text);
   return { question: ls[0] || '', answer: r.answer, work: ls.slice(1).join('  →  ') };
 }
 
@@ -531,6 +537,7 @@ function layout(force) {
   modelPanel.group.translateY(-0.33);
   visHolder.position.copy(checkPanel.group.position); visHolder.quaternion.copy(checkPanel.group.quaternion);
   boardPanel.group.position.copy(exPanel.group.position); boardPanel.group.quaternion.copy(exPanel.group.quaternion); boardPanel.group.translateZ(-0.18);
+  core?.layoutCore(head, yaw);
   if (force) panels.forEach((p) => { p.t0 = performance.now(); p.dirty = true; });
 }
 function toggle(p) { p.show(!p.visible); if (p === keyPanel && p.visible) workPanel.show(false); dock.dirty = true; }
@@ -549,7 +556,7 @@ function ensureTracker() {
 function onTrack(kind) {
   const T = tracker;
   if (kind === 'result' || kind === 'checked') {
-    S.results = T.results;
+    S.results = T.results; core?.refreshQuestion(false);
     for (const r of T.results) if ((!r.correct && r.finished) || r.badLine >= 0) {
       const id = r.n + '|' + (r.line?.text || r.answer);
       if (!loggedWrong.has(id)) { loggedWrong.add(id); const pq = problemOf(r); logMistake({ question: pq.question, answer: r.line?.text || r.answer, expected: r.expected, hint: r.hint, topic: r.topic, from: 'page' }); }
@@ -584,14 +591,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function dirtyAll() { panels.forEach((p) => { p.dirty = true; }); }
 
 let visual = null;
-async function openExplain(r, it, style, ask) {
+async function openExplain(r, it, style, ask, method) {
   S.exFor = r?.n; S.exResult = r; S.exItem = it; S.exBusy = ask ? `"${ask}"` : 'Working out the steps…'; S.exErr = ''; S.reply = ''; S.ex = null; S.exStreaming = true;
   exPanel.show(true); dirtyAll(); clearVisual();
   // the graph takes the page panel's spot while explaining; Close brings the page back
   visHolder.position.copy(checkPanel.group.position); visHolder.quaternion.copy(checkPanel.group.quaternion); checkPanel.show(false);
   try {
     // words appear as they are written: step 1 shows while the rest is still coming
-    const final = await AI.explainStream({ question: [it?.question, it?.work].filter(Boolean).join('  →  '), answer: it?.answer || '', expected: r?.expected || '', hint: r?.hint || '', ask, style }, (part) => {
+    const final = await AI.explainStream({ question: [it?.question, it?.work].filter(Boolean).join('  →  '), answer: it?.answer || '', expected: r?.expected || '', hint: r?.hint || '', ask, style, method: method || S.core?.notes.method }, (part) => {
       if (part.title || part.steps.length) { S.ex = part; if (S.exBusy) { S.exBusy = ''; S.exStep = 0; } exPanel.dirty = true; }
     });
     S.ex = final; S.exBusy = ''; S.exStreaming = false;
@@ -618,7 +625,7 @@ async function onAsk() {
       try {
         if (answeringCheck) { S.replyBusy = true; dirtyAll(); const said = await AI.transcribe(blob); const v = await AI.checkReply(S.ex.check, said); S.reply = `You said "${said}". ${v.say}`; S.replyOk = v.ok; S.replyBusy = false; }
         else if (S.board.on) { S.askBusy = 'Listening…'; dirtyAll(); const q = await AI.transcribe(blob); S.askBusy = ''; if (q) askWhy(S.board.k, q); }
-        else { S.askBusy = 'Listening…'; dirtyAll(); const q = await AI.transcribe(blob); S.askBusy = ''; if (q) openExplain(S.exResult, S.exItem, '', q); }
+        else { S.askBusy = 'Listening…'; dirtyAll(); const q = await AI.transcribe(blob); S.askBusy = ''; if (q) core.command(parseVoice(q) || { type: 'ask', text: q }); }
       } catch (e) { S.status = '!' + e.message; S.askBusy = ''; S.replyBusy = false; }
       dirtyAll();
     };
@@ -870,11 +877,21 @@ async function autopilot() { // sitting down: today's plan + the first worksheet
   dirtyAll();
 }
 let laidOut = false;
+const core = initCore({
+  camera, S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
+  clearVisual, setVisual: (v) => { clearVisual(); visual = v; v.userData.t0 = performance.now(); visHolder.add(v); },
+  keyVisible: () => keyPanel.visible, toggleKey: () => toggle(keyPanel), checkPanelShow: (v) => checkPanel.show(v),
+  tracker: ensureTracker,
+  loadDriveImages: async (id) => { if (window.__fakeDrive) return Promise.all(window.__fakeDrive(id).map(loadImg)); // test hook (only when a test sets it)
+    const { blob, mime } = await GC.fetchDriveFile(id); const urls = mime === 'application/pdf' ? await pdfToImages(blob) : mime.startsWith('image/') ? [await blobToDataUrl(blob)] : null; if (!urls) throw new Error(`Can't open ${mime} notes yet.`); return Promise.all(urls.map(loadImg)); },
+  fingertip: () => { if (window.__tip) return window.__tip.clone(); /* test hook */ for (const h of [input.hands[1], input.hands[0]]) { const j = h.joints?.['index-finger-tip']; if (j && j.visible !== false) return j.getWorldPosition(new THREE.Vector3()); } return null; },
+});
 renderer.setAnimationLoop((t, frame) => {
   if (renderer.xr.isPresenting && frame) {
     lastPose = frame.getViewerPose(renderer.xr.getReferenceSpace()) || lastPose;
-    if (lastPose && !laidOut) { layout(true); laidOut = true; autopilot(); ensureTracker().start(); }
+    if (lastPose && !laidOut) { layout(true); laidOut = true; ensureTracker().start(); core.startSession(); }
   }
+  core.tick(t);
   for (const p of panels) { p.tick(t); p.shimmer(p.visible ? p.shimmerRect : null); }
   // panels that measured their content grow or shrink (canvas px -> metres)
   for (const p of panels) if (p.wantH) { const m = Math.min(1.0, Math.max(p.minH || 0.2, p.wantH / 1600)); if (Math.abs(m - p.hM) > 0.02) p.resize(m); p.wantH = 0; }
@@ -962,5 +979,5 @@ $('#camtest').onclick = async () => { try { await startCamera($('#cam').value ||
   if (location.hash.startsWith('#pair=')) { applyPair(decodeURIComponent(location.hash.slice(6))); history.replaceState(null, '', location.pathname + location.search); }
   const ok = navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
   if (!ok) { $('#enter').disabled = true; $('#enter').textContent = 'Open this page in the Quest browser'; }
-  if (params.has('emulate')) window.__hw = { get tracker() { return ensureTracker(); }, V, speedCard, input, S, panels, visHolder, layout, onCheck, openExplain, dirtyAll, AI, scene, camera, renderer, toggleWatch, makeModel, openBoard, startQuiz, logMistake, mistakes, weakSpots, side, makePlan, startHandIn, buildVisual, get visual() { return visual; }, set visual(v) { visual = v; } };
+  if (params.has('emulate')) window.__hw = { core, get tracker() { return ensureTracker(); }, V, speedCard, input, S, panels, visHolder, layout, onCheck, openExplain, dirtyAll, AI, scene, camera, renderer, toggleWatch, makeModel, openBoard, startQuiz, logMistake, mistakes, weakSpots, side, makePlan, startHandIn, buildVisual, get visual() { return visual; }, set visual(v) { visual = v; } };
 })();

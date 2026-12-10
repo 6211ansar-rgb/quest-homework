@@ -20,7 +20,7 @@ export async function analyze(video, withFull = false) {
     const t0 = performance.now(); r = analyzePixels(x.getImageData(0, 0, AW, H).data, AW, H, inlinePrev); inlinePrev = r.gray; r.ms = performance.now() - t0;
   }
   const lines = r.lines.map((l) => ({ ...l, X: l.x / s, Y: l.y / s, Wd: l.w / s, Hd: l.h / s }));
-  return { lines, paper: { x: r.paper.x / s, y: r.paper.y / s, w: r.paper.w / s, h: r.paper.h / s }, motion: r.motion, ms: r.ms, full, t: performance.now() };
+  return { lines, paper: { x: r.paper.x / s, y: r.paper.y / s, w: r.paper.w / s, h: r.paper.h / s, quad: r.paper.quad?.map(([x, y]) => [x / s, y / s]) }, motion: r.motion, ms: r.ms, full, t: performance.now(), vw, vh };
 }
 
 /** Stack the chosen lines (full-res crops) into one compact strip image, top to bottom. */
