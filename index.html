@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homework Desk</title>
+<meta name="description" content="A homework assistant for Meta Quest 3: reads your handwriting, marks against the answer key, explains every step.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2311151c'/%3E%3Cpath d='M18 34l9 9 19-21' stroke='%233fc1b0' stroke-width='7' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.181.0/build/three.module.js",
+  "mathjs": "https://cdn.jsdelivr.net/npm/mathjs@14.0.1/+esm"
+} }
+</script>
+<style>
+  :root { --ink:#11151c; --glass:#171c25; --line:#ffffff1f; --text:#eef1f5; --dim:#9aa6b5; --teal:#3fc1b0; --coral:#ff5a4e; --amber:#ffb547; --paper:#f4efe4; }
+  * { box-sizing: border-box; }
+  html { background: var(--ink); min-height: 100%; }
+  html, body { margin: 0; background: radial-gradient(1200px 700px at 70% -10%, #1f3a3a 0%, var(--ink) 55%) fixed; color: var(--text); font: 17px/1.5 "Segoe UI", system-ui, sans-serif; }
+  #gl { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+  body.in-xr main { visibility: hidden; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 24px 80px; }
+  header { display: flex; align-items: center; gap: 18px; margin-bottom: 8px; }
+  .logo { width: 56px; height: 56px; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); display: grid; place-items: center; box-shadow: inset 0 1px #ffffff14, 0 10px 30px #0006; }
+  h1 { font-size: 34px; margin: 0; letter-spacing: -0.5px; }
+  .lede { color: var(--dim); margin: 6px 0 34px; max-width: 58ch; }
+  .card { background: linear-gradient(#ffffff0a, #ffffff03) var(--glass); border: 1px solid var(--line); border-radius: 22px; padding: 22px 24px; margin: 16px 0; box-shadow: inset 0 1px #ffffff12, 0 18px 40px #0005; }
+  .card h2 { font-size: 19px; margin: 0 0 4px; display: flex; align-items: center; gap: 12px; }
+  .num { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 700; background: #ffffff14; flex: none; }
+  [data-ok="true"] .num { background: var(--teal); color: #06211d; }
+  [data-ok="true"] .num::after { content: "✓"; } [data-ok="true"] .num span { display: none; }
+  .card p { color: var(--dim); margin: 6px 0 14px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  button, select, input { font: inherit; color: var(--text); border-radius: 999px; border: 1px solid #ffffff26; background: #ffffff12; padding: 12px 20px; min-height: 48px; }
+  input, select { border-radius: 14px; flex: 1; min-width: 220px; background: #0c0f14; }
+  button { cursor: pointer; font-weight: 600; transition: transform .12s, background .2s, box-shadow .2s; }
+  button:hover { background: #ffffff20; box-shadow: 0 0 0 3px #ffffff14; }
+  button:active { transform: translateY(2px); }
+  button.primary { background: var(--teal); color: #06211d; border-color: transparent; }
+  button.primary:hover { box-shadow: 0 0 24px #3fc1b066; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  #enter { width: 100%; font-size: 21px; padding: 18px; margin-top: 8px; }
+  #msg { min-height: 26px; margin: 14px 2px; color: var(--amber); font-weight: 600; }
+  #pv { width: 100%; border-radius: 16px; margin-top: 12px; background: #000; aspect-ratio: 4/3; object-fit: cover; }
+  details { margin-top: 10px; color: var(--dim); } summary { cursor: pointer; color: var(--text); }
+  ol { padding-left: 20px; } li { margin: 4px 0; } code { background: #ffffff14; padding: 1px 6px; border-radius: 6px; }
+  a { color: var(--teal); }
+  .hint { font-size: 14px; color: var(--dim); margin-top: 26px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo"><svg width="30" height="30" viewBox="0 0 64 64"><path d="M14 34l11 11 25-27" stroke="#3fc1b0" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <h1>Homework Desk</h1>
+  </header>
+  <p class="lede">Do homework anywhere. I read your handwriting through the headset, mark it against your teacher's answer key, and explain any step you got wrong.</p>
+
+  <section class="card" id="s-ai" data-ok="false">
+    <h2><span class="num"><span>1</span></span>Pair the AI</h2>
+    <p>One time only. On your PC, open <code>Projects\quest-homework\private\pair.html</code>, then scan the QR code it shows.</p>
+    <div class="row"><button id="pair" class="primary">Scan pairing QR</button></div>
+    <details><summary>Or paste a code</summary><div class="row" style="margin-top:10px"><input id="paste" placeholder="QHW1:… or gsk_…" autocomplete="off"><button id="paste-go">Save</button></div></details>
+  </section>
+
+  <section class="card" id="s-gc" data-ok="false">
+    <h2><span class="num"><span>2</span></span>Connect Google Classroom <span style="color:var(--dim);font-weight:400;font-size:15px">(optional)</span></h2>
+    <p>Shows your assignments and opens the teacher's answer key beside you. Sign-in lasts about an hour; sign in here before you start.</p>
+    <div class="row"><button id="gc-in">Sign in to Classroom</button></div>
+    <details><summary>First-time setup (Google client ID)</summary>
+      <div class="row" style="margin-top:10px"><input id="gc-id" placeholder="…apps.googleusercontent.com" autocomplete="off"><button id="gc-save">Save</button></div>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2><span class="num"><span>3</span></span>Check the camera</h2>
+    <p>Pick the camera that sees your desk. The Quest has two; either works.</p>
+    <div class="row"><select id="cam"><option value="">Default camera</option></select><button id="camtest">Show camera</button></div>
+    <video id="pv" muted playsinline hidden></video>
+  </section>
+
+  <button id="enter" class="primary">Start homework</button>
+  <div id="msg" role="status"></div>
+  <p class="hint">In the headset: poke buttons with a fingertip, or point and pinch from further away. Pinch the bar on top of a panel to move it. Press <b>Check page</b>, look at your page, and hold it still for 3 seconds.</p>
+</main>
+<script type="module">
+  if (new URLSearchParams(location.search).has('emulate')) {
+    const { XRDevice, metaQuest3 } = await import('https://esm.sh/iwer@2');
+    const d = new XRDevice(metaQuest3); d.installRuntime({ forceInstall: true }); d.primaryInputMode = 'hand'; d.position.set(0, 1.6, 0); window.__xr = d;
+  }
+  await import('./src/main.js');
+</script>
+</body>
+</html>

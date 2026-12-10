@@ -1,0 +1,6 @@
+private/
+test/shots/
+test/req*.json
+test/out.json
+test/boxes.jpg
+.claude/
