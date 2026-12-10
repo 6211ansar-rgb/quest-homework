@@ -30,9 +30,25 @@ Google needs a sign-in "client ID" that belongs to you. Only you can create it.
 If Google says your school blocked the app, your school's admin doesn't allow outside apps. Use
 **Scan key** instead: hold the printed key, or your PC screen showing the key, in front of you.
 
+## 3. Turn on the teacher's voice (1 minute, optional)
+The whiteboard speaks with Groq's voice once you accept its terms: open
+https://console.groq.com/playground?model=canopylabs%2Forpheus-v1-english while signed in to Groq and
+accept. Until then it uses the headset's own voice.
+
+## About handing in
+**Hand in** always asks you to confirm first. It uploads your photos to a **Homework Desk** folder
+in your Drive and tries to turn the work in. Google only lets outside apps attach files to
+assignments that the same app created, so for your teachers' assignments the last step is yours:
+the start page lists them under **Finish handing in** (open it, Add, Google Drive, pick the photos, Turn in).
+
 ## Using it
 - Poke buttons with a fingertip, or point and pinch from further away.
 - Pinch the bar on top of any panel to move it.
 - **Check page**: look at your homework and hold still for 3 seconds. Only wrong answers are listed.
 - **Explain** on a wrong answer: steps, each with its reason, plus a graph, then a question for you.
 - **Ask**: press, say your question, press again.
+- **Watch me**: keep writing; it stops you at the first wrong line with a hint, not the answer.
+- **3D model**: look at a diagram on the page; pinch the model to turn it, both hands to resize.
+- **Week plan**: your Classroom work spread over the week; today's first worksheet opens when you start.
+- **Practice**: every mistake is logged; Quiz me builds 5 questions from your weak spots.
+- **On board** (in Explain): a whiteboard that writes and speaks each step; poke a step to ask why.
