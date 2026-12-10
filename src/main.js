@@ -81,6 +81,7 @@ const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
     ['next', S.core?.q.busy ? 'Writing…' : 'Next step', () => core.nextStep(false), { disabled: !!S.core?.q.busy }],
     ['ask', S.recording ? 'Stop & send' : S.askBusy ? 'Thinking…' : 'Ask', onAsk, { kind: S.recording ? 'danger' : 'normal', disabled: !!S.askBusy }],
     ['model', S.model.busy ? 'Building…' : '3D model', makeModel, { disabled: !!S.model.busy }],
+    ['clear', clear?.g.visible ? 'Hide clear view' : 'Clear view', () => toggleClear(), {}],
   ]);
   row(180, 84, [
     ['notes', 'Her notes', () => toggle(core.panels.notesPanel), { px: 26 }],
@@ -512,6 +513,35 @@ const boardPanel = mk({ w: 1.04, h: 0.6, title: '', render(ctx, p) {
   p.button('bx', W - 154, by, 124, bh, 'Close', closeBoard, { px: 26 });
 } });
 
+/* ---------- clear view: the camera's own sharper picture as a magnifier ---------- */
+const clear = (() => {
+  const tex = new THREE.VideoTexture(video); tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: tex }, zoom: { value: 1 }, texel: { value: new THREE.Vector2(1 / 1280, 1 / 960) } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform float zoom; uniform vec2 texel; varying vec2 vUv;
+      void main(){ vec2 uv = (vUv - 0.5) / zoom + 0.5; vec3 c = texture2D(map, uv).rgb;
+        vec3 blur = (texture2D(map, uv + vec2(texel.x,0.)).rgb + texture2D(map, uv - vec2(texel.x,0.)).rgb + texture2D(map, uv + vec2(0.,texel.y)).rgb + texture2D(map, uv - vec2(0.,texel.y)).rgb) * 0.25;
+        c = c + (c - blur) * 1.4; c = (c - 0.5) * 1.15 + 0.52; gl_FragColor = vec4(clamp(c, 0., 1.), 1.); }` });
+  const g = new THREE.Group(), screen = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.42), mat);
+  const frame = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.44), new THREE.MeshBasicMaterial({ color: 0x11151c })); frame.position.z = -0.002;
+  g.add(frame, screen); g.visible = false; scene.add(g);
+  const bar = mk({ w: 0.56, h: 0.09, title: '', render(ctx, p) {
+    const z = mat.uniforms.zoom.value;
+    [1, 2, 3].forEach((k, i) => p.button('z' + k, 20 + i * 190, 26, 170, 90, `${k}×`, () => { mat.uniforms.zoom.value = k; bar.dirty = true; }, { kind: z === k ? 'primary' : 'normal' }));
+    p.button('zx', p.W - 260, 26, 230, 90, 'Close', () => toggleClear(false));
+  } });
+  bar.show(false);
+  return { g, bar, mat };
+})();
+function toggleClear(v = !clear.g.visible) {
+  clear.g.visible = v; clear.bar.show(v); dock.dirty = true;
+  if (v) { // in front of you, a little below eye level, like holding a magnifier
+    const head = new THREE.Vector3(); if (lastPose) { const t = lastPose.transform; head.set(t.position.x, t.position.y, t.position.z); }
+    clear.g.position.copy(checkPanel.group.position); clear.g.quaternion.copy(checkPanel.group.quaternion);
+    place(clear.bar, 0, 0.6, -0.27, head, 0); clear.bar.group.position.copy(clear.g.position); clear.bar.group.quaternion.copy(clear.g.quaternion); clear.bar.group.translateY(-0.29);
+  }
+}
+
 /* ---------------- layout ---------------- */
 const visHolder = new THREE.Group(); scene.add(visHolder);
 function place(p, yawDeg, dist, dy, head, yaw) {
@@ -878,7 +908,7 @@ async function autopilot() { // sitting down: today's plan + the first worksheet
 }
 let laidOut = false;
 const core = initCore({
-  camera, S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
+  camera, toggleClear: () => toggleClear(), S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
   clearVisual, setVisual: (v) => { clearVisual(); visual = v; v.userData.t0 = performance.now(); visHolder.add(v); },
   keyVisible: () => keyPanel.visible, toggleKey: () => toggle(keyPanel), checkPanelShow: (v) => checkPanel.show(v),
   tracker: ensureTracker,
@@ -907,6 +937,7 @@ renderer.xr.addEventListener('sessionend', () => { laidOut = false; tracker?.sto
 /* ---------------- lobby (2D page) ---------------- */
 async function enterAR() {
   if (!AI.getKey()) return say('Pair the AI first (step 1).');
+  if (GC.getClientId() && !GC.signedIn()) { say('Signing in to Classroom…'); await GC.signIn().catch(() => {}); refreshLobby(); }
   try { if (!stream) await startCamera(localStorage.getItem('hw.cam') || undefined); }
   catch (e) { return say('Camera blocked: allow camera access for this site, then try again.'); }
   const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }).catch((e) => { say('Could not start AR: ' + e.message); return null; });

@@ -66,6 +66,7 @@ export function parse(raw) {
   if (q) return { type: 'question', n: q[1] };
   if (/\bnext question\b/.test(t)) return { type: 'nextQuestion' };
   if (/\b(check (my|this|the)( work| page| answer)?|is (this|that|it) right|did i get (it|this) right)\b/.test(t)) return { type: 'check' };
+  if (/\b(clear view|magnif|zoom in|make it clearer|i can'?t read)\b/.test(t)) return { type: 'clear' };
   if (/\b(paper moved|move (the )?writing|set up (the )?paper|redo (the )?paper)\b/.test(t)) return { type: 'paper' };
   if (/\b(erase|clear|remove) (that|it|the writing|the step)\b/.test(t)) return { type: 'erase' };
   if (/\b(teach me|go through (the |her )?notes|start (the )?lesson|lesson mode)\b/.test(t)) return { type: 'lesson' };
