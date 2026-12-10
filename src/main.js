@@ -123,7 +123,7 @@ const checkPanel = mk({ w: 0.62, h: 0.42, minH: 0.2, title: 'Your page', render(
   }
   ctx.font = font(34, 700); ctx.textBaseline = 'top'; ctx.fillStyle = wrong.length ? C.coral : C.sage;
   ctx.fillText(wrong.length ? `${wrong.length} to fix` : 'All correct so far', x, y);
-  ctx.fillStyle = C.sage; ctx.font = font(28, 500); ctx.fillText(`✓ ${right} correct`, x + (wrong.length ? 220 : 330), y + 4);
+  if (right) { ctx.fillStyle = C.sage; ctx.font = font(28, 500); ctx.fillText(`✓ ${right} correct`, x + (wrong.length ? 220 : 330), y + 4); }
   ctx.fillStyle = phase ? C.amber : C.dim; ctx.textAlign = 'right'; ctx.fillText(phase || (S.key.text ? 'marked with the key' : 'marked without a key'), W - 40, y + 4); ctx.textAlign = 'left';
   y += 58;
   for (const r of wrong.slice((S.wrongPage || 0) * 3, (S.wrongPage || 0) * 3 + 3)) {
