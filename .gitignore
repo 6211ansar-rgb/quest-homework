@@ -4,3 +4,4 @@ test/req*.json
 test/out.json
 test/boxes.jpg
 .claude/
+test/shots-live/
