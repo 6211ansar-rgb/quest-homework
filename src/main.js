@@ -940,22 +940,25 @@ function applyPair(text) {
   refreshLobby(); return true;
 }
 async function scanPair() {
-  say('Point the headset at the pairing QR code on your PC screen…');
-  try { await startCamera(localStorage.getItem('hw.cam') || undefined); } catch { return say('Camera blocked: allow camera access, then try again.'); }
-  const { default: jsQR } = await import('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/+esm');
-  const c = document.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true }), pv = $('#pv');
-  pv.srcObject = stream; pv.play().catch(() => {}); pv.hidden = false;
+  const msg = (t) => { $('#pairmsg').textContent = t; say(t); };
+  msg('Starting the camera…');
+  try { await startCamera(localStorage.getItem('hw.cam') || undefined); } catch (e) { return msg('Camera blocked: ' + e.message + '. Allow camera access for this site, then try again.'); }
+  let jsQR; try { ({ default: jsQR } = await import('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/+esm')); } catch { return msg('Could not load the QR reader. Check the Wi-Fi and try again.'); }
+  const c = document.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true }), pv = $('#pv1');
+  pv.srcObject = stream; pv.play().catch(() => {}); pv.hidden = false; pv.scrollIntoView({ block: 'center' });
   const t0 = Date.now();
-  while (Date.now() - t0 < 60000) {
-    await sleep(250); if (!video.videoWidth) continue;
+  while (Date.now() - t0 < 90000) {
+    await sleep(200);
+    if (!video.videoWidth) { msg('Waiting for the camera picture…'); continue; }
+    msg(`Look at the QR code on your PC screen (about an arm's length away)… ${Math.ceil(90 - (Date.now() - t0) / 1000)} s`);
     c.width = video.videoWidth; c.height = video.videoHeight; ctx.drawImage(video, 0, 0);
     const code = jsQR(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
     if (code && applyPair(code.data)) {
-      pv.hidden = true; say('Checking the key…');
-      return say(await AI.ping() ? 'Paired ✓ The AI is ready.' : 'Paired, but Groq refused the key. Make a new QR.');
+      pv.hidden = true; msg('Checking the key…');
+      return msg(await AI.ping() ? 'Paired ✓ The AI is ready.' : 'Paired, but Groq refused the key. Make a new QR.');
     }
   }
-  pv.hidden = true; say('No QR code found. Try again, closer to the screen.');
+  pv.hidden = true; msg('No QR code found. Try again, closer to the screen and with the code filling more of the view.');
 }
 async function listCams() {
   try {
