@@ -6,6 +6,8 @@
 <title>Homework Desk</title>
 <meta name="description" content="A homework assistant for Meta Quest 3: reads your handwriting, marks against the answer key, explains every step.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2311151c'/%3E%3Cpath d='M18 34l9 9 19-21' stroke='%233fc1b0' stroke-width='7' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&display=swap" rel="stylesheet">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.181.0/build/three.module.js",
@@ -45,6 +47,7 @@
   details { margin-top: 10px; color: var(--dim); } summary { cursor: pointer; color: var(--text); }
   ol { padding-left: 20px; } li { margin: 4px 0; } code { background: #ffffff14; padding: 1px 6px; border-radius: 6px; }
   a { color: var(--teal); }
+  #pending ul { padding-left: 18px; } #pending li { margin: 8px 0; } #pending button.done { padding: 4px 14px; min-height: 0; font-size: 14px; margin-left: 8px; }
   .hint { font-size: 14px; color: var(--dim); margin-top: 26px; }
 </style>
 </head>
@@ -79,9 +82,15 @@
     <video id="pv" muted playsinline hidden></video>
   </section>
 
+  <section class="card" id="pending" hidden style="border-color:#ffb54766">
+    <h2><span class="num" style="background:var(--amber);color:#2a1c00">!</span>Finish handing in</h2>
+    <p>Your photos are in Drive (Homework Desk folder). Open each one, tap <b>Add or create</b>, then <b>Google Drive</b>, pick the photos and tap <b>Turn in</b>.</p>
+    <ul></ul>
+  </section>
+
   <button id="enter" class="primary">Start homework</button>
   <div id="msg" role="status"></div>
-  <p class="hint">In the headset: poke buttons with a fingertip, or point and pinch from further away. Pinch the bar on top of a panel to move it. Press <b>Check page</b>, look at your page, and hold it still for 3 seconds.</p>
+  <p class="hint">In the headset: poke buttons with a fingertip, or point and pinch from further away. Pinch the bar on top of a panel to move it. Press <b>Check page</b>, look at your page, and hold it still for 3 seconds. <b>Watch me</b> follows your pencil live; <b>3D model</b> turns a diagram on the page into a model you can turn with your hand.</p>
 </main>
 <script type="module">
   if (new URLSearchParams(location.search).has('emulate')) {

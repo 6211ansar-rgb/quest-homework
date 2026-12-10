@@ -242,6 +242,9 @@ export class Input {
         p.group.rotateX(-Math.atan2(head.y - p.group.position.y, Math.hypot(head.x - p.group.position.x, head.z - p.group.position.z)) * 0.6);
         continue;
       }
+      // turning / resizing a 3D model (pinch on it; pinch with both hands to resize)
+      if (s.rot) { if (!src.pinch) { s.rot = null; s.down = false; continue; } this.rotateGrab(i, src); continue; }
+      if (!target && src.pinch && !s.down) { const gr = this.pickGrabbable(i, src); if (gr) { s.down = true; s.rot = gr; click(700); continue; } }
       // hover
       const id = target ? target.r.id : null;
       if (s.hoverPanel && (s.hoverPanel !== target?.p || s.hoverId !== id)) { s.hoverPanel.hover = null; s.hoverPanel.dirty = true; }
@@ -270,8 +273,50 @@ export class Input {
     }
   }
 
+  pickGrabbable(i, src) {
+    const list = (typeof this.grabbables === 'function' ? this.grabbables() : this.grabbables || []).filter((o) => o && o.visible && o.parent);
+    for (const obj of list) {
+      const sphere = new THREE.Box3().setFromObject(obj).getBoundingSphere(new THREE.Sphere());
+      if (!isFinite(sphere.radius) || sphere.radius <= 0) continue;
+      let mode = null, start = null, dist = 0;
+      if (src.pinchPt && src.pinchPt.distanceTo(sphere.center) < sphere.radius * 1.15) { mode = 'near'; start = src.pinchPt.clone(); }
+      else if (src.ray) {
+        this.ray.set(src.ray.o, src.ray.d);
+        const hit = this.ray.ray.intersectSphere(sphere, new THREE.Vector3());
+        if (hit) { mode = 'ray'; start = hit; dist = hit.distanceTo(src.ray.o); }
+      }
+      if (!mode) continue;
+      const g = { obj, mode, start, dist, q0: obj.quaternion.clone(), s0: obj.scale.x };
+      const other = this.state[1 - i].rot;
+      if (other && other.obj === obj) { const o = this.grabPoint(1 - i, other); if (o) g.pair = other.pair = { d0: o.distanceTo(start), s0: obj.scale.x }; }
+      return g;
+    }
+    return null;
+  }
+
+  grabPoint(i, g) {
+    const src = this.sample(i); if (!src) return null;
+    return g.mode === 'near' ? src.pinchPt.clone() : src.ray.o.clone().addScaledVector(src.ray.d, g.dist);
+  }
+
+  rotateGrab(i, src) {
+    const g = this.state[i].rot, cur = g.mode === 'near' ? src.pinchPt.clone() : src.ray.o.clone().addScaledVector(src.ray.d, g.dist);
+    const other = this.state[1 - i].rot;
+    if (g.pair && other && other.obj === g.obj) { // two hands: spread to grow, pinch together to shrink
+      const o = this.grabPoint(1 - i, other); if (!o) return;
+      const k = THREE.MathUtils.clamp(g.pair.s0 * o.distanceTo(cur) / Math.max(0.02, g.pair.d0), 0.4, 3.5);
+      g.obj.scale.setScalar(k); return;
+    }
+    const delta = cur.sub(g.start), camQ = this.camera.getWorldQuaternion(new THREE.Quaternion());
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camQ), up = new THREE.Vector3(0, 1, 0);
+    const turn = new THREE.Quaternion().setFromAxisAngle(up, delta.dot(right) * 9).multiply(new THREE.Quaternion().setFromAxisAngle(right, -delta.y * 9));
+    const parentQ = g.obj.parent.getWorldQuaternion(new THREE.Quaternion()), inv = parentQ.clone().invert();
+    g.obj.quaternion.copy(inv.multiply(turn).multiply(parentQ).multiply(g.q0));
+  }
+
   release(i) {
     const s = this.state[i];
+    s.rot = null;
     if (s.drag) { s.drag.panel.dragging = false; s.drag.panel.dirty = true; s.drag = null; }
     if (s.pressedPanel) { s.pressedPanel.pressed = null; s.pressedPanel.dirty = true; s.pressedPanel = null; }
     s.down = false;

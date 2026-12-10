@@ -5,3 +5,5 @@ test/out.json
 test/boxes.jpg
 .claude/
 test/shots-live/
+test/shots2/
+.base-ast/
