@@ -36,7 +36,13 @@ async function chat(body, name = 'request') {
 }
 
 /** Streamed answer: onText(textSoFar) fires as words arrive. Returns the full text. */
+export let userBusy = 0;
+const BACKGROUND = /^(read \d|check lines|plan)/;
 export async function streamChat(body, name, onText) {
+  const fg = !BACKGROUND.test(name); if (fg) userBusy++;
+  try { return await streamChatInner(body, name, onText); } finally { if (fg) userBusy--; }
+}
+async function streamChatInner(body, name, onText) {
   const t0 = performance.now(); let first = 0, text = '';
   const r = await post(`${API}/chat/completions`, { ...body, stream: true });
   const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
@@ -145,7 +151,7 @@ export async function explain({ question, answer, expected, hint, ask, style }) 
 /** Check the student's spoken reply to the understanding question. */
 export async function checkReply(check, reply) {
   const out = await chat({
-    model: MODELS.reason,
+    model: MODELS.fast,
     reasoning_effort: 'low',
     response_format: { type: 'json_object' },
     messages: [
@@ -400,7 +406,9 @@ export function parseExplain(t, final) {
   }
   return o;
 }
-export const EXPLAIN_MODEL = { model: MODELS.vision, reasoning_effort: 'none' }; // no hidden thinking pass: first words in ~0.5 s
+// Each Groq model has its own free budget (8,000 tokens/min), so jobs are spread: vision reads on Qwen,
+// checking + explaining on the big GPT-OSS, quick spoken answers on the small one.
+export const EXPLAIN_MODEL = { model: MODELS.reason, reasoning_effort: 'low' };
 export async function explainStream({ question, answer, expected, hint, ask, style }, onPartial) {
   const text = await streamChat({
     ...EXPLAIN_MODEL, max_tokens: 1400,
@@ -419,8 +427,8 @@ export async function explainStream({ question, answer, expected, hint, ask, sty
 /** Whiteboard "why that step?": streams; onSentence fires per finished sentence so speech starts early. */
 export async function whyStream(problem, steps, k, question, onText, onSentence) {
   let spoken = 0;
-  const text = await streamChat({ // no hidden thinking pass: the first words come out right away
-    model: MODELS.vision, reasoning_effort: 'none', max_tokens: 300,
+  const text = await streamChat({ // small fast model, its own budget
+    model: MODELS.fast, reasoning_effort: 'low', max_tokens: 500,
     messages: [
       { role: 'system', content: 'You are a calm math teacher at a whiteboard. Answer the student\'s question about one step in 2-4 short sentences a teenager follows, giving the rule or idea that makes it allowed. Then a last line "BOARD: note under 60 characters". ' + MATH_STYLE },
       { role: 'user', content: JSON.stringify({ problem, steps, stepNumber: k + 1, question: question || 'Why that step?' }) },

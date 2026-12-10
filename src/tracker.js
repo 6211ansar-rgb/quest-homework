@@ -48,7 +48,8 @@ export class Tracker {
     const changed = !this.last || this.last.lines.length !== matched.length || was !== this.steady;
     this.last = { ...a, lines: matched };
     if (changed || force) this.onChange?.('look');
-    if (fresh.length && this.getKey()) await this.read(a, fresh);
+    if (fresh.length && this.getKey() && (force || !AI.userBusy)) await this.read(a, fresh); // he's waiting on an answer: don't compete
+    else if (fresh.length) { this.known = this.known.filter((k) => !fresh.some((f) => f.known === k)); }
     else if (force) this.check(false);
     return this.last;
   }
