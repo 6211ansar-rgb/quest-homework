@@ -306,7 +306,7 @@ export async function whyStep(problem, steps, k, question) {
 }
 
 /* speech: Groq Orpheus when the account has accepted its terms, else the headset's own voice */
-let ttsOk = localStorage.getItem('hw.tts') !== 'no', voice = localStorage.getItem('hw.voice') || 'tara';
+let ttsOk = localStorage.getItem('hw.tts') !== 'no', voice = localStorage.getItem('hw.voice') || 'diana';
 let current = null;
 export let speaking = false;
 export function stopSpeaking() { speaking = false; if (current) { current.pause(); current = null; } window.speechSynthesis?.cancel?.(); }
