@@ -62,7 +62,7 @@ function grab(maxW = 1600) {
 /* ---------------- three.js scene ---------------- */
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(window.devicePixelRatio); renderer.setSize(innerWidth, innerHeight);
-renderer.xr.enabled = true; renderer.xr.setFoveation(0.3);
+renderer.xr.enabled = true; renderer.xr.setFoveation(0.3); renderer.xr.setFramebufferScaleFactor(1.3); // sharper panel text
 renderer.setClearColor(0x000000, 0);
 document.body.appendChild(renderer.domElement); renderer.domElement.id = 'gl';
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 50);
