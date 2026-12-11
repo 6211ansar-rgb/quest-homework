@@ -44,7 +44,7 @@ export class Voice {
     this.set('ready');
   }
   set(s) { this.state = s; this.onState?.(s); }
-  mute(v) { this.muted = v; localStorage.setItem('hw.mute', v ? '1' : '0'); this.set(v ? 'muted' : 'ready'); }
+  mute(v) { this.muted = v; this.set(v ? 'muted' : 'ready'); } // session-only: a zip-mute must not outlive the app
 
   async send(samples, rate) {
     if (AI.speaking) return; // an utterance that started just before the app spoke: drop it, don't transcribe our own voice

@@ -7,6 +7,7 @@ import * as V from './vision.js';
 import { Tracker } from './tracker.js';
 import { initCore } from './core.js';
 import { parse as parseVoice } from './voice.js';
+import { ZipGesture } from './gesture.js';
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -979,7 +980,7 @@ async function autopilot() { // sitting down: today's plan + the first worksheet
   dirtyAll();
 }
 let laidOut = false;
-const core = initCore({
+const XAPI = {
   camera, micStream: () => micP, toggleClear: () => toggleClear(), toggleHD: () => toggleHD(), S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
   clearVisual, setVisual: (v) => { clearVisual(); visual = v; v.userData.t0 = performance.now(); visHolder.add(v); },
   keyVisible: () => keyPanel.visible, toggleKey: () => toggle(keyPanel), checkPanelShow: (v) => checkPanel.show(v),
@@ -987,9 +988,17 @@ const core = initCore({
   loadDriveImages: async (id) => { if (window.__fakeDrive) return Promise.all(window.__fakeDrive(id).map(loadImg)); // test hook (only when a test sets it)
     const { blob, mime } = await GC.fetchDriveFile(id); const urls = mime === 'application/pdf' ? await pdfToImages(blob) : mime.startsWith('image/') ? [await blobToDataUrl(blob)] : null; if (!urls) throw new Error(`Can't open ${mime} notes yet.`); return Promise.all(urls.map(loadImg)); },
   fingertip: () => { if (window.__tip) return window.__tip.clone(); /* test hook */ for (const h of [input.hands[1], input.hands[0]]) { const j = h.joints?.['index-finger-tip']; if (j && j.visible !== false) return j.getWorldPosition(new THREE.Vector3()); } return null; },
-});
+};
+const core = initCore(XAPI);
 window.__hwCore = core; // test hook: inject() text into the voice pipeline from CDP
 window.__hwUI = { settingsPanel, dock, toggle }; // test hook: open panels from CDP
+// zip-gesture mute: swipe across the face to mute, swipe back to unmute (see gesture.js)
+const zip = new ZipGesture((muted) => {
+  core.voice.mute(muted);
+  if (muted) AI.stopSpeaking(); // zipping the mic shut silences the AI mid-sentence too
+  dirtyAll();
+});
+window.__zip = zip; // test hook: synthetic swipes from CDP/emulator
 renderer.setAnimationLoop((t, frame) => {
   { const xc = renderer.xr.getCamera(); if (xc.cameras?.length === 2) { xc.cameras[0].layers.enable(1); xc.cameras[1].layers.enable(2); } }
   hdTick(t);
@@ -997,6 +1006,7 @@ renderer.setAnimationLoop((t, frame) => {
     lastPose = frame.getViewerPose(renderer.xr.getReferenceSpace()) || lastPose;
     if (lastPose && !laidOut) { layout(true); laidOut = true; ensureTracker().start(); core.startSession(); }
   }
+  if (renderer.xr.isPresenting && lastPose) zip.feed(XAPI.fingertip(), lastPose.transform.position, lastPose.transform.orientation, t);
   core.tick(t);
   for (const p of panels) { p.tick(t); p.shimmer(p.visible ? p.shimmerRect : null); }
   // panels that measured their content grow or shrink (canvas px -> metres)
