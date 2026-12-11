@@ -43,6 +43,7 @@ async function startCamera(deviceId) {
   localStorage.setItem('hw.cam', stream.getVideoTracks()[0]?.getSettings().deviceId || '');
   return stream;
 }
+window.__hwDbg = () => ({ camOk: !!window.__camOk, micOk: !!window.__micOk, camErr: window.__camErr || null, micErr: window.__micErr || null, hasStream: !!stream, videoW: video.videoWidth, videoReady: video.readyState, camSaved: localStorage.getItem('hw.cam') || '' });
 let fakeImg = null;
 async function fakeCam() { // test mode: a photo of a homework page as the camera (?fakecam=work picks test/work.jpg)
   fakeImg = await loadImg(`test/${params.get('fakecam') || 'page'}.jpg`); const c = document.createElement('canvas'); c.width = fakeImg.width; c.height = fakeImg.height;
@@ -990,9 +991,11 @@ async function enterAR() {
   // ask for the camera now, while the tap still counts (it's refused once the room view is up), but don't wait for it
   const cam = stream ? Promise.resolve(stream) : startCamera(localStorage.getItem('hw.cam') || undefined);
   cam.catch(() => {});
+  cam.then(() => { window.__camOk = 1; }, () => {});
   // same for the mic: asked here, reused by voice listening and the Ask button
   micP ||= navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   micP.catch((e) => { window.__micErr = (e.name || 'Error') + ': ' + e.message; });
+  micP.then(() => { window.__micOk = 1; }, () => {});
   const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }).catch((e) => { say('Could not start AR: ' + e.message); return null; });
   if (!session) return;
   renderer.xr.setReferenceSpaceType('local-floor');
