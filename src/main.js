@@ -996,7 +996,7 @@ async function enterAR() {
   document.body.classList.add('in-xr');
 }
 // installed app (?app): go straight into the room view; the icon tap counts as the user gesture
-if (new URLSearchParams(location.search).has('app')) addEventListener('load', () => enterAR());
+if (new URLSearchParams(location.search).has('app')) { if (document.readyState === 'complete') enterAR(); else addEventListener('load', () => enterAR()); }
 function say(t) { $('#msg').textContent = t; }
 function speedCard() {
   const box = $('#speed'); if (!box) return; const m = AI.metrics.slice(-60);
