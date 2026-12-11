@@ -36,3 +36,11 @@ You are taking over Homework Desk, a Meta Quest 3 homework helper. Read BRIEF.md
 - Assume it is possible; find the way. Test on the headset, not only in the emulator.
 - Do not undo settings he approved: adb `debug.oculus.textureWidth` 2560 / `textureHeight` 2752 / `refreshRate` 120. These reset when the headset reboots, so re-apply them after a reboot.
 - He wants a real app feel: no browser chrome, no permission prompts every launch, launch straight into the room.
+
+## Progress log
+- 2026-12-11 ~00:05 (paused mid-item-1): item 1 code done — mic is now requested at launch (before requestSession) and reused everywhere; TWA manifest has CAMERA/RECORD_AUDIO/MODIFY_AUDIO_SETTINGS; APK rebuilt, signed, installed, permissions granted; commit 56d1f23 pushed (Pages was still building). Not yet verified on the headset. Full recipe + next steps in AGENTS.md.
+- 2026-12-11 ~16:55 (items 1-5 done, verified on the real headset):
+  - Items 1+2 on device via CDP: `__hwDbg()` reports camOk/micOk true, `hasStream` true, video readyState 4 (1280px), camErr/micErr null. Launch-time requests work; no browser messages anywhere.
+  - Item 4+5 dock tilt: `dockN` = [0, 0.247, 0.969] on device (normal leans toward the eyes); holo theme is the default design (commit 5283359), checked in emulator and at desktop/phone sizes.
+  - Item 3 voice: signed into console.groq.com as 6211ansar@gmail.com (org "Personal") and accepted the canopylabs/orpheus-v1-english model terms there. The old key (gsk_Qbgv…) belonged to an account whose console shows (No keys), so a NEW key named "Homework Desk" was created on the accepted account and swapped into `private/pair.html` and the headset's `localStorage['hw.groq']` (also cleared `hw.tts`/`hw.voice`). `src/ai.js` voice default changed 'tara' → 'diana' (tara belonged to decommissioned playai-tts; Orpheus voices are autumn diana hannah austin daniel troy) — commit ac0ce93, live on Pages. In-headset webview test of `/audio/speech`: HTTP 200, 158 KB wav.
+  - CDP gotcha measured: the devtools socket dies when the TWA reloads or sleeps — re-wake (`keyevent KEYCODE_WAKEUP`), relaunch (`monkey -p io.github.ansar.homeworkdesk …`), re-`adb forward`, wait ~10 s before evaluating.
