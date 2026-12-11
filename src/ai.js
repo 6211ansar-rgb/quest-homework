@@ -309,7 +309,7 @@ export async function whyStep(problem, steps, k, question) {
 let ttsOk = localStorage.getItem('hw.tts') !== 'no', voice = localStorage.getItem('hw.voice') || 'tara';
 let current = null;
 export let speaking = false;
-export function stopSpeaking() { speaking = false; if (current) { current.pause(); current = null; } speechSynthesis?.cancel?.(); }
+export function stopSpeaking() { speaking = false; if (current) { current.pause(); current = null; } window.speechSynthesis?.cancel?.(); }
 /** Speak text; resolves when finished (or after a reading-time estimate if muted). */
 export async function speak(text, onStart) {
   stopSpeaking();

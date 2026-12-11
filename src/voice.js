@@ -9,7 +9,7 @@ registerProcessor('hw-tap', Tap);`;
 export class Voice {
   constructor({ onState, onText, onCommand }) {
     this.onState = onState; this.onText = onText; this.onCommand = onCommand;
-    this.on = false; this.muted = localStorage.getItem('hw.mute') === '1'; this.level = 0; this.state = 'off';
+    this.on = false; this.muted = false; // every session starts listening; mute only lasts until the app closes this.level = 0; this.state = 'off';
   }
   async start() {
     if (this.on) return; this.on = true;
