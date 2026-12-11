@@ -35,7 +35,7 @@ export async function signIn() {
       callback: (r) => {
         if (r.error) return rej(new Error(r.error_description || r.error));
         token = { v: r.access_token, exp: Date.now() + r.expires_in * 1000 };
-        sessionStorage.setItem('hw.gtoken', JSON.stringify(token));
+        sessionStorage.setItem('hw.gtoken', JSON.stringify(token)); localStorage.setItem('hw.gcOk', '1');
         res();
       },
       error_callback: (e) => rej(new Error(e.message || e.type || 'Sign-in closed')),

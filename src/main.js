@@ -937,7 +937,7 @@ renderer.xr.addEventListener('sessionend', () => { laidOut = false; tracker?.sto
 /* ---------------- lobby (2D page) ---------------- */
 async function enterAR() {
   if (!AI.getKey()) return say('Pair the AI first (step 1).');
-  if (GC.getClientId() && !GC.signedIn()) { say('Signing in to Classroom…'); await GC.signIn().catch(() => {}); refreshLobby(); }
+  if (GC.getClientId() && !GC.signedIn() && localStorage.getItem('hw.gcOk')) { say('Signing in to Classroom…'); await GC.signIn().catch(() => {}); refreshLobby(); } // only once it has worked before
   try { if (!stream) await startCamera(localStorage.getItem('hw.cam') || undefined); }
   catch (e) { return say('Camera blocked: allow camera access for this site, then try again.'); }
   const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }).catch((e) => { say('Could not start AR: ' + e.message); return null; });
