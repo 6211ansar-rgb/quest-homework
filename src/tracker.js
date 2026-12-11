@@ -48,7 +48,8 @@ export class Tracker {
     const changed = !this.last || this.last.lines.length !== matched.length || was !== this.steady;
     this.last = { ...a, lines: matched };
     if (changed || force) this.onChange?.('look');
-    if (fresh.length && this.getKey() && (force || !AI.userBusy)) await this.read(a, fresh); // he's waiting on an answer: don't compete
+    const gate = force || performance.now() - (this.lastRead || 0) > 2500; // free-tier limits: never fire vision calls back to back
+    if (fresh.length && this.getKey() && gate && (force || !AI.userBusy)) { this.lastRead = performance.now(); await this.read(a, fresh); } // he's waiting on an answer: don't compete
     else if (fresh.length) { this.known = this.known.filter((k) => !fresh.some((f) => f.known === k)); }
     else if (force) this.check(false);
     return this.last;
@@ -85,6 +86,8 @@ export class Tracker {
   async check(force) {
     const lines = this.pageLines().filter((k) => k.text && k.text !== '?'), sig = lines.map((k) => k.text).join('\n');
     if (!lines.length || (!force && sig === this.checkedSig) || this.checking || !this.getKey()) return;
+    if (!force && performance.now() - (this.lastCheck || 0) < 8000) return; // checking after every batch was burning the free-tier limit
+    this.lastCheck = performance.now();
     this.checking = true; this.checkedSig = sig; this.onChange?.('checking');
     const fresh = [];
     try {

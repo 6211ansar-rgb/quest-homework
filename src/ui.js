@@ -35,10 +35,11 @@ export function applyTheme(name) {
   Object.assign(THEME_STATE, t);
   Object.assign(C, t.pal);
 }
+export function setTheme(name) { applyTheme(name); localStorage.setItem('hw.theme', name); }
 // apply before any panel draws (ui.js is imported before main.js builds panels)
 // holo is the default design (Ansar 2026-12-11: "make it feel like THE FUTURE"); ?theme= still overrides.
 const _themeParam = new URLSearchParams(location.search).get('theme');
-applyTheme(_themeParam || 'holo');
+applyTheme(_themeParam || localStorage.getItem('hw.theme') || 'holo');
 export const font = (px, w = 500) => `${w} ${px}px ${THEME_STATE.font}`;
 const PX_PER_M = 1600; // canvas pixels per metre: 0.64 m panel = 1024 px
 

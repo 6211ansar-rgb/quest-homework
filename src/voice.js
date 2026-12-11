@@ -7,8 +7,8 @@ class Tap extends AudioWorkletProcessor { process(inputs) { const c = inputs[0][
 registerProcessor('hw-tap', Tap);`;
 
 export class Voice {
-  constructor({ onState, onText, onCommand }) {
-    this.onState = onState; this.onText = onText; this.onCommand = onCommand;
+  constructor({ onState, onText, onCommand, onTalk }) {
+    this.onState = onState; this.onText = onText; this.onCommand = onCommand; this.onTalk = onTalk;
     this.on = false; this.muted = false; // every session starts listening; mute only lasts until the app closes this.level = 0; this.state = 'off';
   }
   async start(existing) {
@@ -47,16 +47,17 @@ export class Voice {
   mute(v) { this.muted = v; localStorage.setItem('hw.mute', v ? '1' : '0'); this.set(v ? 'muted' : 'ready'); }
 
   async send(samples, rate) {
+    if (AI.speaking) return; // an utterance that started just before the app spoke: drop it, don't transcribe our own voice
     this.set('thinking');
     try {
       const text = await AI.transcribe(wav(downsample(samples, rate, 16000), 16000));
       const cmd = parse(text); this.onText?.(text, cmd);
-      if (cmd) this.onCommand?.(cmd, text);
+      if (cmd) this.onCommand?.(cmd, text); else if (text && this.onTalk) this.onTalk(text); // chatter is a conversation now, not silence
     } catch (e) { this.onText?.('', null, e.message); }
     this.set(this.muted ? 'muted' : 'ready');
   }
   /** Tests feed text straight in (same path after transcription). */
-  inject(text) { const cmd = parse(text); this.onText?.(text, cmd); if (cmd) this.onCommand?.(cmd, text); }
+  inject(text) { const cmd = parse(text); this.onText?.(text, cmd); if (cmd) this.onCommand?.(cmd, text); else if (this.onTalk) this.onTalk(text); }
 }
 
 /** On-device command parser. Returns {type, ...} or null for chatter. */

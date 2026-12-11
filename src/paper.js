@@ -63,17 +63,18 @@ export class Paper {
   startCalibration() { this.calib = { k: 0, pts: [], hist: [], from: null }; this.marks.forEach((m) => this.scene.remove(m)); this.marks = []; }
   get calibStep() { return this.calib ? ['top-left', 'top-right', 'bottom-left'][this.calib.k] : null; }
   tick(tip, now) {
-    const c = this.calib; if (!c) return false;
-    if (!tip) { if (this.ring) this.ring.visible = false; return false; }
+    this.fx(now);
+    const c = this.calib; if (!c) { if (this.ring) this.ring.g.visible = false; return false; }
+    if (!tip) { if (this.ring) this.ring.g.visible = false; return false; }
     // a corner counts only when the fingertip ARRIVES somewhere (moved 4+ cm) and then holds still: a resting hand never counts
     c.from ||= tip.clone(); if (tip.distanceTo(c.from) > 0.04) c.moved = true;
     c.hist.push({ p: tip.clone(), t: now }); while (c.hist.length && now - c.hist[0].t > 700) c.hist.shift();
     const steady = c.hist.filter((h) => h.p.distanceTo(tip) < 0.006), held = steady.length ? now - steady[0].t : 0;
     const far = c.pts.every((p) => p.distanceTo(tip) > 0.06), arming = c.moved && far;
-    this.dwell(tip, arming ? Math.min(1, held / 550) : 0);
+    this.dwell(tip, arming && held > 120 ? Math.min(1, (held - 120) / 430) : 0); // the halo only appears while he actually holds still on a corner
     if (arming && held > 550) {
       c.pts.push(tip.clone()); c.hist = []; c.k++; c.from = tip.clone(); c.moved = false; this.dwell(null);
-      const m = new THREE.Mesh(new THREE.RingGeometry(0.004, 0.007, 32), new THREE.MeshBasicMaterial({ color: 0x3fc1b0, depthTest: false })); m.position.copy(tip); m.renderOrder = 12; this.scene.add(m); this.marks.push(m);
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.0035, 0.0045, 32), new THREE.MeshBasicMaterial({ color: 0x5ce1ff, transparent: true, opacity: 0.85, depthTest: false })); m.position.copy(tip); m.renderOrder = 12; this.scene.add(m); this.marks.push(m); this.pulse(tip);
       if (c.k === 3) {
         const [tl, tr, bl] = c.pts, U = tr.clone().sub(tl), V = bl.clone().sub(tl);
         // the page's "up" face: right-handed from the top edge and the page's upward direction (always toward his eyes)
@@ -86,14 +87,24 @@ export class Paper {
     }
     return false;
   }
-  /** A ring at the fingertip that fills while he holds a corner. */
+  /** Holographic contact halo: a faint track ring, a bright fill arc and a core dot, only while he holds a corner. */
   dwell(tip, k = 0) {
-    if (!this.ring) { this.ring = new THREE.Mesh(new THREE.RingGeometry(0.009, 0.012, 40, 1, 0, Math.PI * 2), new THREE.MeshBasicMaterial({ color: 0xffb547, transparent: true, depthTest: false })); this.ring.renderOrder = 13; this.scene.add(this.ring); }
-    if (!tip || k <= 0) { this.ring.visible = false; return; }
-    this.ring.visible = true; this.ring.position.copy(tip); this.ring.geometry.dispose();
-    this.ring.geometry = new THREE.RingGeometry(0.009, 0.012, 40, 1, Math.PI / 2, -Math.PI * 2 * k);
-    if (this.camera) this.ring.lookAt(this.camera.getWorldPosition(new THREE.Vector3()));
+    if (!this.ring) {
+      const g = new THREE.Group(); this.scene.add(g);
+      const mk = (geo, col) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthTest: false, blending: THREE.AdditiveBlending })); m.renderOrder = 13; g.add(m); return m; };
+      this.ring = { g, a: 0, track: mk(new THREE.RingGeometry(0.0105, 0.0115, 48), 0x5ce1ff), arc: mk(new THREE.RingGeometry(0.0105, 0.014, 48, 1, Math.PI / 2, 0.0001), 0x9ff9ff), dot: mk(new THREE.CircleGeometry(0.0022, 24), 0xd8fdff) };
+    }
+    const R = this.ring, on = !!tip && k > 0;
+    R.a += ((on ? 1 : 0) - R.a) * 0.3; // fade in and out instead of popping
+    if (!on && R.a < 0.03) { R.g.visible = false; return; }
+    R.g.visible = true; R.g.position.copy(on ? tip : R.g.position);
+    R.track.material.opacity = 0.16 * R.a; R.arc.material.opacity = 0.95 * R.a; R.dot.material.opacity = 0.8 * R.a;
+    R.arc.geometry.dispose(); R.arc.geometry = new THREE.RingGeometry(0.0105, 0.014, 48, 1, Math.PI / 2, -Math.PI * 2 * Math.max(0.0001, on ? k : 0));
+    if (this.camera) R.g.lookAt(this.camera.getWorldPosition(new THREE.Vector3()));
   }
+  /** One expanding holographic ring that fades out: contact feedback at a locked corner. */
+  pulse(at) { const m = new THREE.Mesh(new THREE.RingGeometry(0.006, 0.0075, 48), new THREE.MeshBasicMaterial({ color: 0x9ff9ff, transparent: true, opacity: 0.9, depthTest: false, blending: THREE.AdditiveBlending })); m.position.copy(at); m.renderOrder = 14; this.scene.add(m); (this.pulses ||= []).push({ m, t0: performance.now() }); }
+  fx(now) { if (!this.pulses) return; this.pulses = this.pulses.filter((p) => { const k = (now - p.t0) / 700; if (k >= 1) { this.scene.remove(p.m); p.m.geometry.dispose(); return false; } p.m.scale.setScalar(1 + k * 2.2); p.m.material.opacity = 0.9 * (1 - k); return true; }); }
   /** Page point (u across, v down, 0..1) -> world. */
   world(u, v) { const c = this.corners; return c.tl.clone().addScaledVector(c.U, u + this.offset.u).addScaledVector(c.V, v + this.offset.v).addScaledVector(c.n, 0.0015); }
 

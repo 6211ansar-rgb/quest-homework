@@ -307,6 +307,11 @@ export async function whyStep(problem, steps, k, question) {
 
 /* speech: Groq Orpheus when the account has accepted its terms, else the headset's own voice */
 let ttsOk = localStorage.getItem('hw.tts') !== 'no', voice = localStorage.getItem('hw.voice') || 'diana';
+export const VOICES = ['autumn', 'diana', 'hannah', 'austin', 'daniel', 'troy'];
+export const getVoice = () => voice;
+export function setVoice(v) { voice = v; localStorage.setItem('hw.voice', v); }
+export const getTts = () => ttsOk;
+export function setTts(on) { ttsOk = on; localStorage.setItem('hw.tts', on ? 'yes' : 'no'); }
 let current = null;
 export let speaking = false;
 export function stopSpeaking() { speaking = false; if (current) { current.pause(); current = null; } window.speechSynthesis?.cancel?.(); }
@@ -320,7 +325,10 @@ export async function speak(text, onStart) {
         body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', input: spoken.slice(0, 1000), voice, response_format: 'wav' }) });
       if (r.ok) {
         const a = new Audio(URL.createObjectURL(await r.blob())); current = a;
-        speaking = true; try { return await new Promise((res) => { a.onended = res; a.onerror = res; a.onplay = () => onStart?.(a.duration); a.play().catch(res); }); } finally { speaking = false; }
+        speaking = true; try { return await new Promise((res) => { a.onended = res; a.onerror = res; a.onplay = () => onStart?.(a.duration);
+          // WebView may block autoplay until the first touch: retry the play on the first gesture instead of failing silently
+          a.play().catch(() => { const g = () => { document.removeEventListener('pointerdown', g); document.removeEventListener('keydown', g); a.play().catch(() => {}); };
+            document.addEventListener('pointerdown', g); document.addEventListener('keydown', g); setTimeout(res, 10000); }); }); } finally { speaking = false; }
       }
       const err = await r.text();
       if (/terms|model_terms_required|not found|does not exist/i.test(err)) { ttsOk = false; localStorage.setItem('hw.tts', 'no'); }
@@ -341,6 +349,22 @@ export async function speak(text, onStart) {
   return new Promise((res) => setTimeout(res, spoken.length * 70));
 }
 export function resetVoice() { ttsOk = true; localStorage.removeItem('hw.tts'); }
+
+/* ---------- free-form conversation: anything he says that is not a known command ---------- */
+const TUTOR = 'You are the voice of a calm, sharp homework tutor sitting beside a high-school student in AR. You hear what he says aloud; the session state says what is already known. Reply in JSON {"say":"...","act":...}: say is 1-3 short spoken sentences, warm and direct, no markdown, no lists, under 40 words; act is one of: null, "next", "finish", "check", "lesson", "erase", "hd", "clear", "paper", "yes", "no", or "question:N" / "nextQuestion" when he names a question number. Rules: if state.task is empty, ask him what homework he is doing; if he describes the task but state.book is null and he never said book, worksheet, pages or screen, ask exactly one short question asking whether it is from a book, a worksheet or on screen and which page, before anything else; answer his actual question when he asks one; never read the session state back to him.';
+export async function talk(ctx, text) {
+  const sys = TUTOR + ' Session state: ' + JSON.stringify(ctx);
+  const user = JSON.stringify({ said: text });
+  const pick = (out) => { try { const j = json(out); return { say: String(j.say || '').slice(0, 400), act: j.act == null ? null : String(j.act) }; } catch { return { say: out.slice(0, 300), act: null }; } };
+  try {
+    return pick(await chat({ model: MODELS.fast, response_format: { type: 'json_object' }, max_tokens: 300,
+      messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] }, 'talk'));
+  } catch {
+    // the fast model can flake structured-output validation: fall back to plain text and parse leniently
+    return pick(await chat({ model: MODELS.fast, max_tokens: 300,
+      messages: [{ role: 'system', content: sys + ' Reply with one JSON object {"say":"...","act":...} and nothing else.' }, { role: 'user', content: user }] }, 'talk'));
+  }
+}
 
 
 /* ================= streamed, crop-based calls (speed spec) ================= */

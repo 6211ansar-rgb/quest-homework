@@ -26,9 +26,10 @@ export function initCore(X) {
       K.heard = err ? '' : t; K.heardCmd = !!cmd; K.heardAt = performance.now(); X.dock.dirty = true; startPanel.dirty = true;
       // a question is waiting for his answer: whatever he says is the answer (not a command)
       if (!err && t && K.lesson?.waiting && (!cmd || cmd.type === 'plan' || cmd.type === 'ask')) { K.heardCmd = true; lessonAnswer(t); }
-      else if (!err && t && !cmd && K.phase === 'start') { K.heardCmd = true; planFrom(t); }
+      else if (!err && t && !cmd && K.phase === 'start') { K.heardCmd = true; talkTo(t); } // unrecognised words at the start are a conversation, not a failed plan
     },
     onCommand: (cmd) => command(cmd),
+    onTalk: (t) => talkTo(t),
   });
   function command(c) {
     click(1500);
@@ -52,6 +53,17 @@ export function initCore(X) {
       case 'ask': if (K.lesson?.waiting) return; if (subject() !== 'math') return subjectHelp(c.text); return explainHerWay(c.text);
       case 'plan': return;
     }
+  }
+
+  /* ---------------- free-form conversation (anything parse() didn't match) ---------------- */
+  const actCmd = (a) => { const q = /^question:(\d+)$/.exec(a); return q ? { type: 'question', n: q[1] } : { type: a, text: '' }; };
+  const chatCtx = () => ({ phase: K.phase, subject: subject(), task: K.assign?.title || K.plan?.summary || null, book: K.plan?.book ?? K.bookTold ?? null, page: K.plan?.page ?? null, questions: range(), current: K.q.n || null, lessonWaiting: !!K.lesson?.waiting });
+  async function talkTo(t) {
+    if (K.lesson?.waiting) return lessonAnswer(t);
+    if (/book|worksheet|on screen|online|pdf|textbook/i.test(t)) K.bookTold = t.slice(0, 80); // he answered the book question
+    K.heardCmd = true; X.dock.dirty = true;
+    try { const r = await AI.talk(chatCtx(), t); console.info('[talk]', JSON.stringify(r)); if (r.say) AI.speak(r.say); if (r.act && K.phase !== 'start') command(actCmd(r.act)); } // at the start the words alone carry the conversation
+    catch (e) { K.voiceErr = e.message; X.dock.dirty = true; }
   }
 
   /* ---------------- panels ---------------- */
@@ -321,6 +333,7 @@ export function initCore(X) {
     const T = X.tracker(), res = S.results.find((r) => String(parseInt(r.n, 10)) === Q.n) || S.results.filter((r) => r.from >= 0).sort((a, b) => b.from - a.from)[0];
     const mine = res ? problemLines(res) : T.pageLines().slice(-6);
     const theirs = mine.map((k) => k.text).filter(Boolean);
+    if (!Q.text && !res && !theirs.length) { Q.busy = ''; AI.speak('I cannot see a question on the page yet. Write it down, or tell me what you are working on.'); return; } // no question on the page: ask, don't scribble
     const frameLines = T.written().filter((l) => mine.includes(l.known));
     let slot = paper.nextSlot(T.last, frameLines.length ? frameLines : T.written().slice(-4)); K.q.lastSlot = slot && { ...slot, lines: frameLines.length, theirs };
     try {
@@ -397,13 +410,13 @@ export function initCore(X) {
   function tick(now) {
     if (paper.calib) {
       const tip = X.fingertip(); const r = paper.tick(tip, now);
-      if (r) { click(r === 'done' ? 1900 : 1500); questionPanel.dirty = true; if (r === 'done') { const f = K.q.pending; K.q.pending = null; f?.(); } }
+      if (r) { click(r === 'done' ? 1900 : 1500); questionPanel.dirty = true; if (r === 'done') { AI.speak('Page locked. Three corners is all I need.'); const f = K.q.pending; K.q.pending = null; f?.(); } }
     }
     if (K.phase === 'work' && now - lastQ > 500) { lastQ = now; refreshQuestion(false); }
   }
 
   return {
-    voice, book, paper, layoutCore, tick, command, startSession() { K.phase = 'start'; startPanel.show(true); X.checkPanelShow(false); voice.start(X.micStream?.() || null).catch((e) => { K.voiceState = 'off'; K.heard = ''; K.voiceErr = e.name === 'NotAllowedError' ? 'Mic blocked. Close the app and reopen it.' : 'Mic: ' + (e.message || e.name || 'error'); }); dirtyAll(); },
+    voice, book, paper, layoutCore, tick, command, startSession() { K.phase = 'start'; startPanel.show(true); X.checkPanelShow(false); voice.start(X.micStream?.() || null).then(() => { if (!voice.muted) AI.speak('Hey — ready to do some homework? Tell me what you are working on.'); }).catch((e) => { K.voiceState = 'off'; K.heard = ''; K.voiceErr = e.name === 'NotAllowedError' ? 'Mic blocked. Close the app and reopen it.' : 'Mic: ' + (e.message || e.name || 'error'); }); dirtyAll(); },
     panels: { startPanel, notesPanel, assignPanel, questionPanel, lessonPanel, subjectPanel },
     nextStep, startLesson, planFrom, begin, refreshQuestion, explainHerWay, subjectHelp, startCalibration,
   };

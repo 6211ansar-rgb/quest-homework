@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Panel, Input, C, font, para, rrect, wrap, click } from './ui.js';
+import { Panel, Input, C, font, para, rrect, wrap, click, THEME_STATE, setTheme } from './ui.js';
 import * as AI from './ai.js';
 import * as GC from './classroom.js';
 import { buildVisual } from './viz.js';
@@ -74,6 +74,23 @@ const UI_SCALE = 0.85, UI_DIST = 1.18; // item 4: panels were oversized/too clos
 const mk = (o) => { const p = new Panel(o); p.group.scale.setScalar(UI_SCALE); panels.push(p); scene.add(p.group); return p; };
 
 /* ---------- dock ---------- */
+/* ---------------- settings: his voice, the look, output on/off ---------------- */
+const settingsPanel = mk({ w: 0.52, h: 0.38, minH: 0.34, title: 'Settings', render(ctx, p) {
+  const W = p.W, x = 40, maxW = W - 80; let y = 96;
+  const head = (t) => { ctx.font = font(24, 600); ctx.fillStyle = C.dim; ctx.fillText(t, x, y); y += 40; };
+  head('VOICE');
+  const bw = (maxW - 24) / 3;
+  AI.VOICES.forEach((v, i) => p.button('v-' + v, x + (i % 3) * (bw + 12), y + Math.floor(i / 3) * 76, bw, 64, v[0].toUpperCase() + v.slice(1),
+    () => { AI.setVoice(v); AI.speak('This is my voice now.'); dirtyAll(); }, { px: 24, kind: AI.getVoice() === v ? 'primary' : 'normal' }));
+  y += 76 * 2 + 24;
+  head('LOOK');
+  const tw = (maxW - 48) / 5;
+  ['holo', 'hud', 'aurora', 'notes', 'classic'].forEach((t, i) => p.button('t-' + t, x + i * (tw + 12), y, tw, 64, t[0].toUpperCase() + t.slice(1),
+    () => { setTheme(t); dirtyAll(); }, { px: 21, kind: THEME_STATE.name === t ? 'primary' : 'normal' }));
+  y += 64 + 24;
+  p.button('tts', x, y, maxW, 72, AI.getTts() ? 'Voice output: on' : 'Voice output: off', () => { AI.setTts(!AI.getTts()); dirtyAll(); }, { px: 24 });
+} });
+
 const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
   const W = p.W, gap = 14, x0 = 30;
   const row = (y, h, items) => { const bw = (W - x0 * 2 - gap * (items.length - 1)) / items.length; items.forEach(([id, label, fn, opt], i) => p.button(id, x0 + i * (bw + gap), y, bw, h, label, fn, opt)); };
@@ -93,10 +110,11 @@ const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
     ['prac', 'Practice', () => side(practicePanel), { px: 26 }],
     ['hd', hd.on ? 'HD off' : 'HD view', () => toggleHD(), { px: 26, kind: hd.on ? 'primary' : 'normal' }],
     ['re', 'Recenter', () => layout(true), { px: 26 }],
+    ['set', 'Settings', () => toggle(settingsPanel), { px: 26 }],
   ]);
   ctx.font = font(24, 500); ctx.textBaseline = 'top';
   const K = S.core, vs = K ? { ready: 'Listening', hearing: 'Hearing you…', thinking: 'Got it…', muted: 'Voice muted', off: '' }[K.voiceState] : '';
-  const heard = K?.heard && performance.now() - (K.heardAt || 0) < 6000 ? ` · "${K.heard}"${K.heardCmd ? '' : ' (not a command)'}` : '';
+  const heard = K?.heard && performance.now() - (K.heardAt || 0) < 6000 ? ` · "${K.heard}"` : ''; // what he said is shown either way: chatter is a conversation now
   const raw = K?.voiceErr ? '!' + K.voiceErr : S.status;
   const st = raw.replace(/^!/, '') || (vs ? vs + heard : '') || (S.key.text ? `Key loaded: ${S.key.name || 'answer key'}` : 'No key yet: I\'ll solve the questions myself to mark them.');
   const last = AI.metrics[AI.metrics.length - 1];
@@ -614,6 +632,7 @@ function layout(force) {
   place(checkPanel, -32, 0.72, 0, head, yaw);
   place(keyPanel, 32, 0.72, 0, head, yaw);
   for (const q of [gcPanel, planPanel, practicePanel]) place(q, 62, 0.8, 0.02, head, yaw);
+  place(settingsPanel, -62, 0.8, 0.02, head, yaw);
   place(workPanel, 30, 0.74, 0.0, head, yaw); workPanel.group.translateX(0.05);
   place(exPanel, -4, 0.8, 0.1, head, yaw);
   for (const q of [livePanel, modelPanel]) { q.group.position.copy(checkPanel.group.position); q.group.quaternion.copy(checkPanel.group.quaternion); }
@@ -624,7 +643,7 @@ function layout(force) {
   if (force) panels.forEach((p) => { p.t0 = performance.now(); p.dirty = true; });
 }
 function toggle(p) { p.show(!p.visible); if (p === keyPanel && p.visible) workPanel.show(false); dock.dirty = true; }
-[keyPanel, gcPanel, exPanel, livePanel, modelPanel, planPanel, workPanel, practicePanel, boardPanel].forEach((p) => p.show(false));
+[keyPanel, gcPanel, exPanel, livePanel, modelPanel, planPanel, workPanel, practicePanel, boardPanel, settingsPanel].forEach((p) => p.show(false));
 if (S.key.text) keyPanel.show(true);
 
 /* ---------------- flows ---------------- */
@@ -948,7 +967,7 @@ async function askWhy(k, question) {
 const input = new Input(renderer, scene, camera, panels);
 input.hands.forEach((h) => h.addEventListener('connected', (e) => { h.userData.handedness = e.data.handedness; }));
 input.grabbables = () => [visual];
-AI.setOnBusy((m) => { S.status = m ? '!' + m : S.status.replace(/^!Busy.*$/, ''); dock.dirty = true; });
+AI.setOnBusy((m) => { S.status = m || S.status.replace(/^Busy.*$/, ''); dock.dirty = true; }); // a rate-limit wait is a status, not an error
 async function autopilot() { // sitting down: today's plan + the first worksheet, ready
   if (!GC.signedIn()) return;
   try {
@@ -969,6 +988,8 @@ const core = initCore({
     const { blob, mime } = await GC.fetchDriveFile(id); const urls = mime === 'application/pdf' ? await pdfToImages(blob) : mime.startsWith('image/') ? [await blobToDataUrl(blob)] : null; if (!urls) throw new Error(`Can't open ${mime} notes yet.`); return Promise.all(urls.map(loadImg)); },
   fingertip: () => { if (window.__tip) return window.__tip.clone(); /* test hook */ for (const h of [input.hands[1], input.hands[0]]) { const j = h.joints?.['index-finger-tip']; if (j && j.visible !== false) return j.getWorldPosition(new THREE.Vector3()); } return null; },
 });
+window.__hwCore = core; // test hook: inject() text into the voice pipeline from CDP
+window.__hwUI = { settingsPanel, dock, toggle }; // test hook: open panels from CDP
 renderer.setAnimationLoop((t, frame) => {
   { const xc = renderer.xr.getCamera(); if (xc.cameras?.length === 2) { xc.cameras[0].layers.enable(1); xc.cameras[1].layers.enable(2); } }
   hdTick(t);
