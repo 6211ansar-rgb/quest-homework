@@ -38,7 +38,7 @@ video.muted = true; video.playsInline = true;
 async function startCamera(deviceId) {
   stream?.getTracks().forEach((t) => t.stop());
   if (params.has('fakecam')) { stream = await fakeCam(); }
-  else stream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 960 } } : { width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+  else stream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 1728 }, height: { ideal: 1728 } } : { width: { ideal: 1728 }, height: { ideal: 1728 } }, audio: false });
   video.srcObject = stream; await video.play().catch(() => {});
   localStorage.setItem('hw.cam', stream.getVideoTracks()[0]?.getSettings().deviceId || '');
   return stream;
