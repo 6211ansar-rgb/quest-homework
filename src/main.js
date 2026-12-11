@@ -62,7 +62,7 @@ function grab(maxW = 1600) {
 /* ---------------- three.js scene ---------------- */
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(window.devicePixelRatio); renderer.setSize(innerWidth, innerHeight);
-renderer.xr.enabled = true; renderer.xr.setFoveation(0.3); renderer.xr.setFramebufferScaleFactor(1.3); // sharper panel text
+renderer.xr.enabled = true; renderer.xr.setFoveation(0.3); // no extra framebuffer scale: on top of the adb texture size it made the frame too big and the headset showed black
 renderer.setClearColor(0x000000, 0);
 document.body.appendChild(renderer.domElement); renderer.domElement.id = 'gl';
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 50);
@@ -992,9 +992,11 @@ async function enterAR() {
   const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }).catch((e) => { say('Could not start AR: ' + e.message); return null; });
   if (!session) return;
   renderer.xr.setReferenceSpaceType('local-floor');
-  await renderer.xr.setSession(session);
+  try { await renderer.xr.setSession(session); } catch (e) { session.end().catch(() => {}); return say('Could not start the 3D view: ' + e.message); }
   document.body.classList.add('in-xr');
 }
+// installed app (?app): go straight into the room view; the icon tap counts as the user gesture
+if (new URLSearchParams(location.search).has('app')) addEventListener('load', () => enterAR());
 function say(t) { $('#msg').textContent = t; }
 function speedCard() {
   const box = $('#speed'); if (!box) return; const m = AI.metrics.slice(-60);

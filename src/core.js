@@ -32,9 +32,11 @@ export function initCore(X) {
   });
   function command(c) {
     click(1500);
+    if (c.type === 'hd') return X.toggleHD?.();
+    if (c.type === 'clear') return X.toggleClear?.();
     if (K.phase === 'start' && (c.type === 'plan' || c.type === 'ask' || c.type === 'lesson')) return planFrom(c.text || c.type);
     if (K.phase === 'start' && c.type === 'yes' && K.plan) return begin();
-    if (K.phase === 'start') return; // before the session starts only plan talk counts
+    if (K.phase === 'start') return AI.speak('First tell me what homework you are doing, like: page 142, questions 5 to 12.'); // before the session starts only plan talk counts
     switch (c.type) {
       case 'next': return nextStep(false);
       case 'finish': return nextStep(true);
