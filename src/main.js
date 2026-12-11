@@ -43,7 +43,7 @@ async function startCamera(deviceId) {
   localStorage.setItem('hw.cam', stream.getVideoTracks()[0]?.getSettings().deviceId || '');
   return stream;
 }
-window.__hwDbg = () => ({ camOk: !!window.__camOk, micOk: !!window.__micOk, camErr: window.__camErr || null, micErr: window.__micErr || null, hasStream: !!stream, videoW: video.videoWidth, videoReady: video.readyState, camSaved: localStorage.getItem('hw.cam') || '' });
+window.__hwDbg = () => ({ camOk: !!window.__camOk, micOk: !!window.__micOk, camErr: window.__camErr || null, micErr: window.__micErr || null, hasStream: !!stream, videoW: video.videoWidth, videoReady: video.readyState, camSaved: localStorage.getItem('hw.cam') || '', dockN: dock ? dock.group.getWorldDirection(new THREE.Vector3()).toArray().map((v) => +v.toFixed(3)) : null, dockP: dock ? dock.group.position.toArray().map((v) => +v.toFixed(3)) : null, camP: camera.position.toArray().map((v) => +v.toFixed(3)), camQ: camera.quaternion.toArray().map((v) => +v.toFixed(3)) });
 let fakeImg = null;
 async function fakeCam() { // test mode: a photo of a homework page as the camera (?fakecam=work picks test/work.jpg)
   fakeImg = await loadImg(`test/${params.get('fakecam') || 'page'}.jpg`); const c = document.createElement('canvas'); c.width = fakeImg.width; c.height = fakeImg.height;
@@ -599,7 +599,9 @@ function place(p, yawDeg, dist, dy, head, yaw) {
   const a = yaw + THREE.MathUtils.degToRad(yawDeg);
   p.group.position.set(head.x - Math.sin(a) * dist, head.y + dy, head.z - Math.cos(a) * dist);
   p.group.lookAt(head.x, p.group.position.y, head.z);
-  p.group.rotateX(Math.atan2(-dy, dist) * 0.7);
+  // lean the face TOWARD the eyes: positive rotateX tips the normal down, so a
+  // panel below head level (dy<0) needs a negative angle to face up at the viewer
+  p.group.rotateX(Math.atan2(dy, dist) * 0.7);
 }
 let lastPose = null; // viewer pose from the XR frame (the three camera only updates inside render)
 function layout(force) {
