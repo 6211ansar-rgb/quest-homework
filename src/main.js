@@ -89,6 +89,7 @@ const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
     ['plan', 'Week plan', () => side(planPanel), { px: 26 }],
     ['gc', 'Classroom', () => { side(gcPanel); if (gcPanel.visible && !S.gc.list.length) loadGc(); }, { px: 26 }],
     ['prac', 'Practice', () => side(practicePanel), { px: 26 }],
+    ['hd', hd.on ? 'HD off' : 'HD view', () => toggleHD(), { px: 26, kind: hd.on ? 'primary' : 'normal' }],
     ['re', 'Recenter', () => layout(true), { px: 26 }],
   ]);
   ctx.font = font(24, 500); ctx.fillStyle = S.status.startsWith('!') ? C.coral : C.dim; ctx.textBaseline = 'top';
@@ -542,6 +543,52 @@ function toggleClear(v = !clear.g.visible) {
   }
 }
 
+/* ---------- HD view: the cameras' own sharp picture fills your sight, one camera per eye ----------
+   Each frame is placed in the room where the head was when the frame was captured (pose history), so turning
+   your head never drags the picture along. hd.delay is the camera latency (tunable while wearing it). */
+const hd = { on: false, delay: +(localStorage.getItem('hw.hdDelay') || 70), poses: [], eyes: [] };
+async function toggleHD(v = !hd.on) {
+  hd.on = v; dock.dirty = true;
+  if (!v) { hd.eyes.forEach((e) => { e.mesh.visible = false; }); hdBar.show(false); return; }
+  if (!hd.eyes.length) {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    const ids = devs.length > 1 ? [devs[0].deviceId, devs[1].deviceId] : [null];
+    for (let i = 0; i < ids.length; i++) {
+      let st = i === 0 && stream ? stream : null;
+      if (!st) st = await navigator.mediaDevices.getUserMedia({ video: { deviceId: ids[i] ? { exact: ids[i] } : undefined, width: { ideal: 1728 }, height: { ideal: 1728 } } }).catch(() => null);
+      if (!st) continue;
+      const v = i === 0 && st === stream ? video : Object.assign(document.createElement('video'), { muted: true, playsInline: true, srcObject: st }); v.play().catch(() => {});
+      const tex = new THREE.VideoTexture(v); tex.colorSpace = THREE.SRGBColorSpace;
+      // a curved screen 1.3 m away covering the camera's ~ 90° view
+      const geo = new THREE.SphereGeometry(1.3, 64, 48, Math.PI * 1.25, Math.PI * 0.5, Math.PI * 0.27, Math.PI * 0.46); geo.scale(-1, 1, 1);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, depthWrite: false })); mesh.renderOrder = -1;
+      if (ids.length > 1) { mesh.layers.set(i === 0 ? 1 : 2); } // left camera -> left eye, right camera -> right eye
+      scene.add(mesh); hd.eyes.push({ mesh, v, tex, last: -1 });
+    }
+    if (hd.eyes.length === 1) hd.eyes[0].mesh.layers.set(0);
+  }
+  hd.eyes.forEach((e) => { e.mesh.visible = true; }); hdBar.show(true);
+  hdBar.group.position.copy(dock.group.position); hdBar.group.quaternion.copy(dock.group.quaternion); hdBar.group.translateY(0.17);
+}
+function hdTick(now) {
+  if (!lastPose) return; const t = lastPose.transform;
+  hd.poses.push({ now, p: new THREE.Vector3(t.position.x, t.position.y, t.position.z), q: new THREE.Quaternion(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w) });
+  while (hd.poses.length > 90) hd.poses.shift();
+  if (!hd.on) return;
+  for (const e of hd.eyes) {
+    const ft = e.v.currentTime; if (ft === e.last) continue; e.last = ft; // only move when a new camera frame arrives
+    const want = now - hd.delay; let best = hd.poses[0]; for (const x of hd.poses) if (Math.abs(x.now - want) < Math.abs(best.now - want)) best = x;
+    e.mesh.position.copy(best.p); e.mesh.quaternion.copy(best.q);
+  }
+}
+const hdBar = mk({ w: 0.5, h: 0.085, title: '', render(ctx, p) {
+  p.button('hdl', 20, 22, 190, 92, '‹ Earlier', () => { hd.delay = Math.max(0, hd.delay - 10); localStorage.setItem('hw.hdDelay', hd.delay); hdBar.dirty = true; }, { px: 26 });
+  ctx.font = font(26, 600); ctx.fillStyle = C.dim; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(`${hd.delay} ms`, 300, 68); ctx.textAlign = 'left';
+  p.button('hdr', 390, 22, 190, 92, 'Later ›', () => { hd.delay = Math.min(200, hd.delay + 10); localStorage.setItem('hw.hdDelay', hd.delay); hdBar.dirty = true; }, { px: 26 });
+  p.button('hdx', p.W - 210, 22, 190, 92, 'HD off', () => toggleHD(false), { px: 26 });
+} });
+hdBar.show(false);
+
 /* ---------------- layout ---------------- */
 const visHolder = new THREE.Group(); scene.add(visHolder);
 function place(p, yawDeg, dist, dy, head, yaw) {
@@ -908,7 +955,7 @@ async function autopilot() { // sitting down: today's plan + the first worksheet
 }
 let laidOut = false;
 const core = initCore({
-  camera, toggleClear: () => toggleClear(), S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
+  camera, toggleClear: () => toggleClear(), toggleHD: () => toggleHD(), S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
   clearVisual, setVisual: (v) => { clearVisual(); visual = v; v.userData.t0 = performance.now(); visHolder.add(v); },
   keyVisible: () => keyPanel.visible, toggleKey: () => toggle(keyPanel), checkPanelShow: (v) => checkPanel.show(v),
   tracker: ensureTracker,
@@ -917,6 +964,8 @@ const core = initCore({
   fingertip: () => { if (window.__tip) return window.__tip.clone(); /* test hook */ for (const h of [input.hands[1], input.hands[0]]) { const j = h.joints?.['index-finger-tip']; if (j && j.visible !== false) return j.getWorldPosition(new THREE.Vector3()); } return null; },
 });
 renderer.setAnimationLoop((t, frame) => {
+  { const xc = renderer.xr.getCamera(); if (xc.cameras?.length === 2) { xc.cameras[0].layers.enable(1); xc.cameras[1].layers.enable(2); } }
+  hdTick(t);
   if (renderer.xr.isPresenting && frame) {
     lastPose = frame.getViewerPose(renderer.xr.getReferenceSpace()) || lastPose;
     if (lastPose && !laidOut) { layout(true); laidOut = true; ensureTracker().start(); core.startSession(); }

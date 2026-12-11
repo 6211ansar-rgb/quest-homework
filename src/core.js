@@ -42,6 +42,7 @@ export function initCore(X) {
       case 'question': K.q.override = String(c.n); return refreshQuestion(true);
       case 'nextQuestion': { const r = range(), i = r.indexOf(+K.q.n); K.q.override = String(r[Math.min(r.length - 1, i + 1)] ?? ''); return refreshQuestion(true); }
       case 'clear': return X.toggleClear?.();
+      case 'hd': return X.toggleHD?.();
       case 'paper': return startCalibration();
       case 'erase': paper.erase(); K.q.why = ''; return (questionPanel.dirty = true);
       case 'lesson': return startLesson();
