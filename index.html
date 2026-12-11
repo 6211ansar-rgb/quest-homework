@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Homework Desk</title>
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#11151c"><link rel="apple-touch-icon" href="assets/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#070b12"><link rel="apple-touch-icon" href="assets/icon-192.png">
 <meta name="description" content="A homework assistant for Meta Quest 3: reads your handwriting, marks against the answer key, explains every step.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2311151c'/%3E%3Cpath d='M18 34l9 9 19-21' stroke='%233fc1b0' stroke-width='7' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070b12'/%3E%3Cpath d='M18 34l9 9 19-21' stroke='%235ce1ff' stroke-width='7' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&display=swap" rel="stylesheet">
 <script type="importmap">
@@ -16,47 +16,48 @@
 } }
 </script>
 <style>
-  :root { --ink:#11151c; --glass:#171c25; --line:#ffffff1f; --text:#eef1f5; --dim:#9aa6b5; --teal:#3fc1b0; --coral:#ff5a4e; --amber:#ffb547; --paper:#f4efe4; }
+  /* holo: see-through glass, hairline luminous edges, glow instead of shadows */
+  :root { --ink:#070b12; --glass:rgba(10,16,24,0.5); --line:rgba(120,225,255,0.22); --text:#eaf6ff; --dim:#8298ad; --teal:#5ce1ff; --coral:#ff6b81; --amber:#ffd479; --paper:#e8f4ff; }
   * { box-sizing: border-box; }
   html { background: var(--ink); min-height: 100%; }
-  html, body { margin: 0; background: radial-gradient(1200px 700px at 70% -10%, #1f3a3a 0%, var(--ink) 55%) fixed; color: var(--text); font: 17px/1.5 "Segoe UI", system-ui, sans-serif; }
+  html, body { margin: 0; background: radial-gradient(1100px 650px at 72% -12%, #0d2431 0%, var(--ink) 58%) fixed; color: var(--text); font: 17px/1.5 "Segoe UI", system-ui, sans-serif; }
   #gl { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
   body.in-xr main { visibility: hidden; }
   main { max-width: 760px; margin: 0 auto; padding: 48px 24px 80px; }
   header { display: flex; align-items: center; gap: 18px; margin-bottom: 8px; }
-  .logo { width: 56px; height: 56px; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); display: grid; place-items: center; box-shadow: inset 0 1px #ffffff14, 0 10px 30px #0006; }
-  h1 { font-size: 34px; margin: 0; letter-spacing: -0.5px; }
+  .logo { width: 56px; height: 56px; border-radius: 16px; background: rgba(120,225,255,0.06); border: 1px solid var(--line); display: grid; place-items: center; box-shadow: 0 0 22px rgba(92,225,255,0.10); }
+  h1 { font-size: 32px; margin: 0; letter-spacing: 1.5px; font-weight: 600; }
   .lede { color: var(--dim); margin: 6px 0 34px; max-width: 58ch; }
-  .card { background: linear-gradient(#ffffff0a, #ffffff03) var(--glass); border: 1px solid var(--line); border-radius: 22px; padding: 22px 24px; margin: 16px 0; box-shadow: inset 0 1px #ffffff12, 0 18px 40px #0005; }
-  .card h2 { font-size: 19px; margin: 0 0 4px; display: flex; align-items: center; gap: 12px; }
-  .num { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 700; background: #ffffff14; flex: none; }
-  [data-ok="true"] .num { background: var(--teal); color: #06211d; }
+  .card { background: linear-gradient(rgba(120,225,255,0.055), rgba(120,225,255,0.015)), rgba(10,16,24,0.42); border: 1px solid var(--line); border-radius: 18px; padding: 22px 24px; margin: 16px 0; box-shadow: 0 0 26px rgba(92,225,255,0.07), inset 0 1px 0 rgba(120,225,255,0.10); backdrop-filter: blur(14px); }
+  .card h2 { font-size: 18px; margin: 0 0 4px; display: flex; align-items: center; gap: 12px; letter-spacing: 0.6px; }
+  .num { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 600; background: rgba(120,225,255,0.08); border: 1px solid var(--line); color: var(--teal); flex: none; }
+  [data-ok="true"] .num { background: rgba(125,255,196,0.14); border-color: #7dffc4; color: #7dffc4; }
   [data-ok="true"] .num::after { content: "✓"; } [data-ok="true"] .num span { display: none; }
   .card p { color: var(--dim); margin: 6px 0 14px; }
   .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  button, select, input { font: inherit; color: var(--text); border-radius: 999px; border: 1px solid #ffffff26; background: #ffffff12; padding: 12px 20px; min-height: 48px; }
-  input, select { border-radius: 14px; flex: 1; min-width: 220px; background: #0c0f14; }
-  button { cursor: pointer; font-weight: 600; transition: transform .12s, background .2s, box-shadow .2s; }
-  button:hover { background: #ffffff20; box-shadow: 0 0 0 3px #ffffff14; }
+  button, select, input { font: inherit; color: var(--text); border-radius: 999px; border: 1px solid rgba(120,225,255,0.30); background: rgba(120,225,255,0.05); padding: 12px 20px; min-height: 48px; }
+  input, select { border-radius: 14px; flex: 1; min-width: 220px; background: rgba(4,8,14,0.6); }
+  button { cursor: pointer; font-weight: 500; letter-spacing: 0.4px; transition: transform .12s, box-shadow .2s, background .2s; }
+  button:hover { background: rgba(120,225,255,0.10); box-shadow: 0 0 18px rgba(92,225,255,0.22); }
   button:active { transform: translateY(2px); }
-  button.primary { background: var(--teal); color: #06211d; border-color: transparent; }
-  button.primary:hover { box-shadow: 0 0 24px #3fc1b066; }
+  button.primary { background: rgba(92,225,255,0.16); color: #eaf6ff; border-color: #5ce1ff; box-shadow: 0 0 22px rgba(92,225,255,0.18); }
+  button.primary:hover { box-shadow: 0 0 30px rgba(92,225,255,0.35); }
   button:disabled { opacity: .45; cursor: not-allowed; }
   #enter { width: 100%; font-size: 21px; padding: 18px; margin-top: 8px; }
   #msg { min-height: 26px; margin: 14px 2px; color: var(--amber); font-weight: 600; }
   #pv { width: 100%; border-radius: 16px; margin-top: 12px; background: #000; aspect-ratio: 4/3; object-fit: cover; }
   details { margin-top: 10px; color: var(--dim); } summary { cursor: pointer; color: var(--text); }
-  ol { padding-left: 20px; } li { margin: 4px 0; } code { background: #ffffff14; padding: 1px 6px; border-radius: 6px; }
+  ol { padding-left: 20px; } li { margin: 4px 0; } code { background: rgba(120,225,255,0.10); padding: 1px 6px; border-radius: 6px; }
   a { color: var(--teal); }
   #pending ul { padding-left: 18px; } #pending li { margin: 8px 0; } #pending button.done { padding: 4px 14px; min-height: 0; font-size: 14px; margin-left: 8px; }
-  #speed table { width: 100%; border-collapse: collapse; font-size: 15px; } #speed th, #speed td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #ffffff14; } #speed th { color: var(--dim); font-weight: 600; } #speed .ok { color: #7fbf8a; font-weight: 700; } #speed .slow { color: var(--amber); font-weight: 700; }
+  #speed table { width: 100%; border-collapse: collapse; font-size: 15px; } #speed th, #speed td { text-align: left; padding: 6px 8px; border-bottom: 1px solid rgba(120,225,255,0.14); } #speed th { color: var(--dim); font-weight: 600; } #speed .ok { color: #7dffc4; font-weight: 700; } #speed .slow { color: var(--amber); font-weight: 700; }
   .hint { font-size: 14px; color: var(--dim); margin-top: 26px; }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <div class="logo"><svg width="30" height="30" viewBox="0 0 64 64"><path d="M14 34l11 11 25-27" stroke="#3fc1b0" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="logo"><svg width="30" height="30" viewBox="0 0 64 64"><path d="M14 34l11 11 25-27" stroke="#5ce1ff" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 6px rgba(92,225,255,0.6))"/></svg></div>
     <h1>Homework Desk</h1>
   </header>
   <p class="lede">Do homework anywhere. I read your handwriting through the headset, mark it against your teacher's answer key, and explain any step you got wrong.</p>
@@ -82,7 +83,7 @@
   <section class="card" id="s-notes" data-ok="false">
     <h2><span class="num"><span>N</span></span>Her notes and the assignment</h2>
     <p>In this browser, open them in Classroom and <b>Download</b> (or screenshot them), then add the files here. I'll read them and show you exactly what I learned, so you can check it.</p>
-    <div class="row"><label class="btn"><input id="notesfile" type="file" accept="image/*,application/pdf" multiple hidden><span class="primary" style="display:inline-block;padding:12px 20px;border-radius:999px;background:var(--teal);color:#06211d;font-weight:600;cursor:pointer">Add notes files</span></label><button id="notesclear">Forget notes</button></div>
+    <div class="row"><label class="btn"><input id="notesfile" type="file" accept="image/*,application/pdf" multiple hidden><span class="primary" style="display:inline-block;padding:12px 20px;border-radius:999px;background:rgba(92,225,255,0.16);border:1px solid #5ce1ff;color:#eaf6ff;font-weight:500;cursor:pointer">Add notes files</span></label><button id="notesclear">Forget notes</button></div>
     <div id="notesout" style="margin-top:12px"></div>
   </section>
 
@@ -93,8 +94,8 @@
     <video id="pv" muted playsinline hidden></video>
   </section>
 
-  <section class="card" id="pending" hidden style="border-color:#ffb54766">
-    <h2><span class="num" style="background:var(--amber);color:#2a1c00">!</span>Finish handing in</h2>
+  <section class="card" id="pending" hidden style="border-color:rgba(255,212,121,0.4)">
+    <h2><span class="num" style="background:rgba(255,212,121,0.14);color:#ffd479;border-color:#ffd479">!</span>Finish handing in</h2>
     <p>Your photos are in Drive (Homework Desk folder). Open each one, tap <b>Add or create</b>, then <b>Google Drive</b>, pick the photos and tap <b>Turn in</b>.</p>
     <ul></ul>
   </section>

@@ -23,6 +23,10 @@ const THEMES = {
     font: '"Cascadia Code", Consolas, "Courier New", monospace', titleFont: '"Cascadia Code", Consolas, monospace', radius: 4, btn: 'hud',
     pal: { glass: 'rgba(5,9,9,0.93)', glassHi: 'rgba(0,255,205,0.05)', ink: '#03070a', paper: '#dfe8e6', text: '#d9f3ec', dim: '#6f8c86', teal: '#22e0b8', coral: '#ff5470', sage: '#8affc1', amber: '#ffd166' },
   },
+  holo: { // D — holographic spatial: see-through glass, thin luminous edges, glowing outlines, airy & futuristic
+    font: FONT, titleFont: FONT, radius: 22, btn: 'holo',
+    pal: { glass: 'rgba(10,16,24,0.5)', glassHi: 'rgba(120,225,255,0.10)', ink: '#070b12', paper: '#e8f4ff', text: '#eaf6ff', dim: '#8298ad', teal: '#5ce1ff', coral: '#ff6b81', sage: '#7dffc4', amber: '#ffd479' },
+  },
 };
 export const THEME_STATE = { name: 'classic', ...THEMES.classic };
 export function applyTheme(name) {
@@ -32,8 +36,9 @@ export function applyTheme(name) {
   Object.assign(C, t.pal);
 }
 // apply before any panel draws (ui.js is imported before main.js builds panels)
+// holo is the default design (Ansar 2026-12-11: "make it feel like THE FUTURE"); ?theme= still overrides.
 const _themeParam = new URLSearchParams(location.search).get('theme');
-if (_themeParam) applyTheme(_themeParam);
+applyTheme(_themeParam || 'holo');
 export const font = (px, w = 500) => `${w} ${px}px ${THEME_STATE.font}`;
 const PX_PER_M = 1600; // canvas pixels per metre: 0.64 m panel = 1024 px
 
@@ -141,6 +146,18 @@ export class Panel {
       ctx.shadowBlur = 0;
       if (!prs && !disabled) { rrect(ctx, x + 2, y + 2, w - 4, h * 0.42, r); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill(); }
       rrect(ctx, x, y + sink, w, h - sink, r); ctx.strokeStyle = accent || 'rgba(160,210,255,0.35)'; ctx.lineWidth = hov ? 2.5 : 1.5; ctx.stroke();
+    } else if (style === 'holo') { // D: thin luminous outlined key — transparent, glow on hover, no thick slab
+      const r = h / 2;
+      if (!disabled && hov) { ctx.shadowColor = accent || C.teal; ctx.shadowBlur = 20; }
+      rrect(ctx, x, y + sink, w, h - sink, r);
+      ctx.fillStyle = disabled ? 'rgba(255,255,255,0.02)'
+        : accent ? (hov ? (accent === C.coral ? 'rgba(255,107,129,0.20)' : 'rgba(92,225,255,0.20)') : (accent === C.coral ? 'rgba(255,107,129,0.10)' : 'rgba(92,225,255,0.10)'))
+        : (hov ? 'rgba(92,225,255,0.12)' : 'rgba(255,255,255,0.02)');
+      ctx.fill(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = disabled ? 'rgba(255,255,255,0.12)' : accent || (hov ? C.teal : 'rgba(150,220,255,0.42)');
+      ctx.lineWidth = hov ? 2 : 1.25; ctx.stroke();
+      // hairline inner echo for a refined double-edge (very faint, keeps it airy not boxed)
+      if (!disabled) { rrect(ctx, x + 3, y + sink + 3, w - 6, h - sink - 6, Math.max(2, r - 3)); ctx.strokeStyle = accent ? 'rgba(255,255,255,0.10)' : 'rgba(150,220,255,0.10)'; ctx.lineWidth = 1; ctx.stroke(); }
     } else { // classic pill (default, unchanged)
       const fill = disabled ? 'rgba(255,255,255,0.05)' : kind === 'primary' ? C.teal : kind === 'danger' ? C.coral : 'rgba(255,255,255,0.10)';
       if (!disabled && hov) { ctx.shadowColor = kind === 'primary' ? C.teal : 'rgba(255,255,255,0.5)'; ctx.shadowBlur = 24; }
@@ -149,10 +166,12 @@ export class Panel {
       if (!prs && !disabled) { rrect(ctx, x + 2, y + 2, w - 4, h * 0.45, h / 2); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill(); }
       if (hov && !disabled) { rrect(ctx, x, y + sink, w, h - sink, h / 2); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 3; ctx.stroke(); }
     }
-    ctx.fillStyle = disabled ? C.dim : accent ? '#0a1214' : C.text;
-    let size = px; ctx.font = font(size, 600);
+    const holo = THEME_STATE.btn === 'holo';
+    ctx.fillStyle = disabled ? C.dim : holo ? C.text : accent ? '#0a1214' : C.text;
+    let size = px; ctx.font = font(size, holo ? 500 : 600);
+    if (holo) { try { ctx.letterSpacing = '1px'; } catch {} }
     const text = (icon ? icon + '  ' : '') + label;
-    while (ctx.measureText(text).width > w - 36 && size > 18) { size -= 1; ctx.font = font(size, 600); }
+    while (ctx.measureText(text).width > w - 36 && size > 18) { size -= 1; ctx.font = font(size, holo ? 500 : 600); }
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x + w / 2, y + h / 2 + sink / 2 + 1);
     ctx.restore();
     if (!disabled) this.region(id, x, y, w, h, onPress);
@@ -164,10 +183,16 @@ export class Panel {
     ctx.clearRect(0, 0, W, H);
     const R = th.radius;
     // body
-    rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = C.glass; ctx.fill();
-    const g = ctx.createLinearGradient(0, 0, 0, 120);
-    g.addColorStop(0, th.name === 'aurora' ? 'rgba(160,210,255,0.14)' : 'rgba(255,255,255,0.10)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = g; ctx.fill();
+    if (th.name === 'holo') { // D: see-through glass with a cool depth gradient (the room shows through)
+      const bg = ctx.createLinearGradient(0, 6, 0, H - 6);
+      bg.addColorStop(0, 'rgba(38,58,80,0.40)'); bg.addColorStop(0.45, 'rgba(15,26,38,0.46)'); bg.addColorStop(1, 'rgba(8,14,22,0.60)');
+      rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = bg; ctx.fill();
+    } else {
+      rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = C.glass; ctx.fill();
+      const g = ctx.createLinearGradient(0, 0, 0, 120);
+      g.addColorStop(0, th.name === 'aurora' ? 'rgba(160,210,255,0.14)' : 'rgba(255,255,255,0.10)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = g; ctx.fill();
+    }
     if (th.name === 'hud') { // C: faint grid, bright hairline, corner brackets
       ctx.save(); rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.clip();
       ctx.strokeStyle = 'rgba(34,224,184,0.05)'; ctx.lineWidth = 1;
@@ -184,6 +209,16 @@ export class Panel {
     } else if (th.name === 'notes') { // B: warm double border (printed-card feel)
       rrect(ctx, 6.5, 6.5, W - 13, H - 13, R); ctx.strokeStyle = 'rgba(240,231,214,0.30)'; ctx.lineWidth = 2; ctx.stroke();
       rrect(ctx, 12, 12, W - 24, H - 24, Math.max(2, R - 6)); ctx.strokeStyle = 'rgba(240,231,214,0.12)'; ctx.lineWidth = 1; ctx.stroke();
+    } else if (th.name === 'holo') { // D: thin luminous edge with glow, faint inner hairline, soft top sheen
+      const sh = ctx.createLinearGradient(0, 6, 0, 90);
+      sh.addColorStop(0, 'rgba(120,225,255,0.10)'); sh.addColorStop(1, 'rgba(120,225,255,0)');
+      rrect(ctx, 6, 6, W - 12, 84, R); ctx.fillStyle = sh; ctx.fill();
+      ctx.save();
+      rrect(ctx, 6.5, 6.5, W - 13, H - 13, R);
+      ctx.strokeStyle = 'rgba(120,225,255,0.55)'; ctx.lineWidth = 1.5;
+      ctx.shadowColor = 'rgba(92,225,255,0.65)'; ctx.shadowBlur = 16; ctx.stroke();
+      ctx.restore();
+      rrect(ctx, 12, 12, W - 24, H - 24, Math.max(2, R - 6)); ctx.strokeStyle = 'rgba(120,225,255,0.12)'; ctx.lineWidth = 1; ctx.stroke();
     } else { // classic + aurora
       rrect(ctx, 6.5, 6.5, W - 13, H - 13, R);
       ctx.strokeStyle = th.name === 'aurora' ? 'rgba(120,190,255,0.30)' : 'rgba(255,255,255,0.14)';
@@ -195,13 +230,22 @@ export class Panel {
     }
     // grab bar
     const gw = W * 0.34, gx = (W - gw) / 2, grabHot = this.hover === '__grab' || this.dragging;
-    rrect(ctx, gx, 18, gw, 12, th.name === 'hud' ? 2 : 6);
-    ctx.fillStyle = grabHot ? C.teal : (th.name === 'notes' ? 'rgba(240,231,214,0.30)' : 'rgba(255,255,255,0.32)'); ctx.fill();
+    rrect(ctx, gx, 18, gw, th.name === 'holo' ? 6 : 12, th.name === 'hud' ? 2 : 6);
+    if (th.name === 'holo') { ctx.save(); if (grabHot) { ctx.shadowColor = C.teal; ctx.shadowBlur = 12; } ctx.fillStyle = grabHot ? C.teal : 'rgba(120,225,255,0.45)'; ctx.fill(); ctx.restore(); }
+    else { ctx.fillStyle = grabHot ? C.teal : (th.name === 'notes' ? 'rgba(240,231,214,0.30)' : 'rgba(255,255,255,0.32)'); ctx.fill(); }
     this.region('__grab', gx - 40, 0, gw + 80, 52, null, { grab: true });
     if (this.title) {
-      ctx.font = `600 30px ${th.titleFont}`; ctx.fillStyle = th.name === 'notes' ? C.amber : C.dim;
       ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-      ctx.fillText(th.name === 'hud' ? '[ ' + this.title.toUpperCase() + ' ]' : this.title.toUpperCase(), 40, 46);
+      if (th.name === 'holo') {
+        ctx.font = font(26, 500); ctx.fillStyle = C.dim;
+        try { ctx.letterSpacing = '3px'; } catch {}
+        ctx.save(); ctx.shadowColor = 'rgba(92,225,255,0.5)'; ctx.shadowBlur = 10;
+        ctx.fillText(this.title.toUpperCase(), 40, 46); ctx.restore();
+        try { ctx.letterSpacing = '0px'; } catch {}
+      } else {
+        ctx.font = `600 30px ${th.titleFont}`; ctx.fillStyle = th.name === 'notes' ? C.amber : C.dim;
+        ctx.fillText(th.name === 'hud' ? '[ ' + this.title.toUpperCase() + ' ]' : this.title.toUpperCase(), 40, 46);
+      }
     }
     ctx.textAlign = 'left';
     this.shimmerRect = null;
