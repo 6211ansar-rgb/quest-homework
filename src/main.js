@@ -986,14 +986,14 @@ renderer.xr.addEventListener('sessionend', () => { laidOut = false; tracker?.sto
 /* ---------------- lobby (2D page) ---------------- */
 async function enterAR() {
   if (!AI.getKey()) return say('Pair the AI first (step 1).');
-  if (GC.getClientId() && !GC.signedIn() && localStorage.getItem('hw.gcOk')) { say('Signing in to Classroom…'); await GC.signIn().catch(() => {}); refreshLobby(); } // only once it has worked before
-  try { if (!stream) await startCamera(localStorage.getItem('hw.cam') || undefined); }
-  catch (e) { return say('Camera blocked: allow camera access for this site, then try again.'); }
   const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }).catch((e) => { say('Could not start AR: ' + e.message); return null; });
   if (!session) return;
   renderer.xr.setReferenceSpaceType('local-floor');
   try { await renderer.xr.setSession(session); } catch (e) { session.end().catch(() => {}); return say('Could not start the 3D view: ' + e.message); }
   document.body.classList.add('in-xr');
+  if (GC.getClientId() && !GC.signedIn() && localStorage.getItem('hw.gcOk')) { say('Signing in to Classroom…'); GC.signIn().catch(() => {}); } // only once it has worked before
+  // camera after the room view: it can't start while the headset's loading screen is up
+  if (!stream) startCamera(localStorage.getItem('hw.cam') || undefined).catch(() => AI.speak('I cannot use the camera. Allow camera access for Homework Desk.'));
 }
 // installed app (?app): go straight into the room view; the icon tap counts as the user gesture
 if (new URLSearchParams(location.search).has('app')) { if (document.readyState === 'complete') enterAR(); else addEventListener('load', () => enterAR()); }
