@@ -70,7 +70,8 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(70, innerW
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
 const panels = [];
-const mk = (o) => { const p = new Panel(o); panels.push(p); scene.add(p.group); return p; };
+const UI_SCALE = 0.85, UI_DIST = 1.18; // item 4: panels were oversized/too close in the headset — tune these two numbers to taste
+const mk = (o) => { const p = new Panel(o); p.group.scale.setScalar(UI_SCALE); panels.push(p); scene.add(p.group); return p; };
 
 /* ---------- dock ---------- */
 const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
@@ -594,6 +595,7 @@ hdBar.show(false);
 /* ---------------- layout ---------------- */
 const visHolder = new THREE.Group(); scene.add(visHolder);
 function place(p, yawDeg, dist, dy, head, yaw) {
+  dist *= UI_DIST;
   const a = yaw + THREE.MathUtils.degToRad(yawDeg);
   p.group.position.set(head.x - Math.sin(a) * dist, head.y + dy, head.z - Math.cos(a) * dist);
   p.group.lookAt(head.x, p.group.position.y, head.z);
