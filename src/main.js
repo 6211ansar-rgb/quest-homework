@@ -986,6 +986,9 @@ renderer.xr.addEventListener('sessionend', () => { laidOut = false; tracker?.sto
 /* ---------------- lobby (2D page) ---------------- */
 async function enterAR() {
   if (!AI.getKey()) return say('Pair the AI first (step 1).');
+  // ask for the camera now, while the tap still counts (it's refused once the room view is up), but don't wait for it
+  const cam = stream ? Promise.resolve(stream) : startCamera(localStorage.getItem('hw.cam') || undefined);
+  cam.catch(() => {});
   const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }).catch((e) => { say('Could not start AR: ' + e.message); return null; });
   if (!session) return;
   renderer.xr.setReferenceSpaceType('local-floor');
@@ -993,7 +996,7 @@ async function enterAR() {
   document.body.classList.add('in-xr');
   if (GC.getClientId() && !GC.signedIn() && localStorage.getItem('hw.gcOk')) { say('Signing in to Classroom…'); GC.signIn().catch(() => {}); } // only once it has worked before
   // camera after the room view: it can't start while the headset's loading screen is up
-  if (!stream) startCamera(localStorage.getItem('hw.cam') || undefined).catch(() => AI.speak('I cannot use the camera. Allow camera access for Homework Desk.'));
+  cam.catch((e) => { window.__camErr = e.name + ': ' + e.message; AI.speak('I cannot use the camera yet. ' + e.message); });
 }
 // installed app (?app): go straight into the room view; the icon tap counts as the user gesture
 if (new URLSearchParams(location.search).has('app')) { if (document.readyState === 'complete') enterAR(); else addEventListener('load', () => enterAR()); }
