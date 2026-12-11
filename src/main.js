@@ -1000,6 +1000,30 @@ async function listCams() {
 }
 
 $('#enter').onclick = enterAR;
+/* notes from files (downloaded or screenshotted in this browser): read them and show exactly what was learned */
+function showLearned() {
+  const m = JSON.parse(localStorage.getItem('hw.method.files') || 'null'), out = $('#notesout'); $('#s-notes').dataset.ok = !!m;
+  if (!m) { out.innerHTML = ''; return; }
+  const esc = (t) => String(t || '').replace(/[<&]/g, (c) => ({ '<': '&lt;', '&': '&amp;' }[c]));
+  out.innerHTML = `<b style="color:var(--teal)">I learned from: ${esc(m.source)}</b><br><span style="color:var(--dim)">Lesson: ${esc(m.lesson || '?')}</span>
+    <ol>${(m.steps || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+    <span style="color:var(--dim)">Her wording: ${esc((m.wording || []).join(', '))}</span><br>
+    <span style="color:var(--amber)">If this isn't what her notes say, press Forget notes and add clearer pages.</span>`;
+}
+$('#notesfile').onchange = async (e) => {
+  const files = [...e.target.files]; if (!files.length) return; const out = $('#notesout');
+  out.textContent = `Reading ${files.length} file${files.length > 1 ? 's' : ''}…`;
+  try {
+    let urls = [];
+    for (const f of files) urls.push(...(f.type === 'application/pdf' ? await pdfToImages(f) : [await blobToDataUrl(f)]));
+    out.textContent = 'Learning her method from these pages…';
+    const m = await AI.learnMethod(urls.slice(0, 5), files.map((f) => f.name).join(', '));
+    m.at = Date.now(); localStorage.setItem('hw.method.files', JSON.stringify(m)); showLearned();
+  } catch (err) { out.textContent = 'Could not read them: ' + err.message; }
+  e.target.value = '';
+};
+$('#notesclear').onclick = () => { localStorage.removeItem('hw.method.files'); showLearned(); };
+showLearned();
 $('#pair').onclick = scanPair;
 $('#paste-go').onclick = async () => { if (!applyPair($('#paste').value)) return say('That doesn\'t look like a pairing code or a Groq key (gsk_…).'); $('#paste').value = ''; say(await AI.ping() ? 'Paired ✓ The AI is ready.' : 'Groq refused that key.'); };
 $('#gc-save').onclick = () => { GC.setClientId($('#gc-id').value); say('Client ID saved.'); refreshLobby(); };

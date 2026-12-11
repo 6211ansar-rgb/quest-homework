@@ -252,6 +252,8 @@ export function initCore(X) {
     const N = K.notes, pick = K.notesPick;
     if (K.plan?.useNotes === 'none') { N.label = 'Not using notes today'; return; }
     if (!pick) {
+      const files = JSON.parse(localStorage.getItem('hw.method.files') || 'null');
+      if (files) { N.method = files; N.label = `Your notes files: ${files.source}`; N.fallback = `Using the notes you added on the start page (${files.lesson || 'lesson'}). Her steps: ${(files.steps || []).slice(0, 4).join(' → ')}`; notesPanel.dirty = true; return; }
       const prev = latestMethod();
       if (prev) { N.method = prev; N.label = prev.source; N.fallback = `She didn't post notes for this. Using her earlier notes for this class (${prev.lesson || prev.source}).`; }
       else N.fallback = 'She didn\'t post notes for this, and I don\'t have earlier ones. Look at her notes in your binder and press "Scan notes", or I\'ll teach the standard way and say so.';
