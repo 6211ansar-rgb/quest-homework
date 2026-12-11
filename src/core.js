@@ -80,7 +80,12 @@ export function initCore(X) {
       ctx.font = font(24, 700); ctx.fillStyle = C.dim; ctx.textBaseline = 'top'; if (up.length) { ctx.fillText('DUE SOON', x, y); y += 36; }
       for (const a of up) { p.button('sg' + a.id, x, y, maxW, 76, `${a.course} · ${a.title}${a.due ? ' · ' + X.fmtDate(a.due) : ''}`, () => planFrom(`homework: ${a.title}`, a.id), { px: 26 }); y += 88; }
       y += 6; let cx = x;
-      for (const [id, label, said] of [['m1', 'Math homework', 'math homework'], ['m2', 'Learn a math lesson', 'math lesson from her notes'], ['m3', 'English', 'english reading and essay'], ['m4', 'Something else', 'other subject study']]) { chip(p, id, cx, y, label, () => planFrom(said)); cx += Math.min(560, 60 + label.length * 17) + 14; }
+      for (const [id, label, said] of [['m1', 'Math homework', 'math homework'], ['m2', 'Learn a math lesson', 'math lesson from her notes'], ['m3', 'English', 'english reading and essay'], ['m4', 'Something else', 'other subject study']]) {
+        const cw = Math.min(560, 60 + label.length * 17);
+        if (cx > x && cx + cw > x + maxW) { cx = x; y += 88; } // wrap to a new row instead of overflowing the panel edge
+        chip(p, id, cx, y, label, () => planFrom(said));
+        cx += cw + 14;
+      }
       y += 92;
     }
     p.button('mute', x, y, 230, 66, voice.muted ? 'Unmute voice' : 'Mute voice', () => voice.mute(!voice.muted), { px: 24 });

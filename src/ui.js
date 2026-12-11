@@ -6,7 +6,35 @@ export const C = {
   text: '#eef1f5', dim: '#9aa6b5', teal: '#3fc1b0', coral: '#ff5a4e', sage: '#7fbf8a', amber: '#ffb547',
 };
 const FONT = '"Segoe UI", system-ui, sans-serif';
-export const font = (px, w = 500) => `${w} ${px}px ${FONT}`;
+// ---- design directions, switchable with ?theme= (item 5) ----
+// Each theme swaps the C palette + type + panel/button styling. Panel content renderers
+// read C.* and call font()/rrect(), so they restyle automatically.
+const THEMES = {
+  classic: { font: FONT, titleFont: FONT, radius: 34, btn: 'pill', pal: {} },
+  aurora: { // A — premium spatial glass: cool, edge-lit, glowing, generous
+    font: FONT, titleFont: FONT, radius: 44, btn: 'glass',
+    pal: { glass: 'rgba(9,13,21,0.84)', glassHi: 'rgba(130,190,255,0.10)', ink: '#0a0e15', text: '#f2f6fb', dim: '#8ea2b8', teal: '#4fd8ff', coral: '#ff6b5e', sage: '#7fd6a0', amber: '#ffc65e' },
+  },
+  notes: { // B — warm field-notes: charcoal+cream, handwriting titles, stamp buttons
+    font: 'Georgia, "Palatino Linotype", serif', titleFont: 'Kalam, "Segoe Print", cursive', radius: 14, btn: 'stamp',
+    pal: { glass: 'rgba(30,26,22,0.93)', glassHi: 'rgba(255,240,210,0.07)', ink: '#241f1a', paper: '#f2ead8', text: '#f0e7d6', dim: '#a89a83', teal: '#3fa394', coral: '#e06a52', sage: '#8aa86a', amber: '#e8b45a' },
+  },
+  hud: { // C — technical instrument: near-black, mono, corner brackets, grid
+    font: '"Cascadia Code", Consolas, "Courier New", monospace', titleFont: '"Cascadia Code", Consolas, monospace', radius: 4, btn: 'hud',
+    pal: { glass: 'rgba(5,9,9,0.93)', glassHi: 'rgba(0,255,205,0.05)', ink: '#03070a', paper: '#dfe8e6', text: '#d9f3ec', dim: '#6f8c86', teal: '#22e0b8', coral: '#ff5470', sage: '#8affc1', amber: '#ffd166' },
+  },
+};
+export const THEME_STATE = { name: 'classic', ...THEMES.classic };
+export function applyTheme(name) {
+  const t = THEMES[name] || THEMES.classic;
+  THEME_STATE.name = THEMES[name] ? name : 'classic';
+  Object.assign(THEME_STATE, t);
+  Object.assign(C, t.pal);
+}
+// apply before any panel draws (ui.js is imported before main.js builds panels)
+const _themeParam = new URLSearchParams(location.search).get('theme');
+if (_themeParam) applyTheme(_themeParam);
+export const font = (px, w = 500) => `${w} ${px}px ${THEME_STATE.font}`;
 const PX_PER_M = 1600; // canvas pixels per metre: 0.64 m panel = 1024 px
 
 let audio;
@@ -81,16 +109,47 @@ export class Panel {
   region(id, x, y, w, h, onPress, opts = {}) { this.regions.push({ id, x, y, w, h, onPress, ...opts }); }
 
   button(id, x, y, w, h, label, onPress, { kind = 'normal', icon = '', disabled = false, px = 30 } = {}) {
-    const ctx = this.ctx, hov = this.hover === id, prs = this.pressed === id;
-    const fill = disabled ? 'rgba(255,255,255,0.05)' : kind === 'primary' ? C.teal : kind === 'danger' ? C.coral : 'rgba(255,255,255,0.10)';
-    ctx.save();
-    if (!disabled && hov) { ctx.shadowColor = kind === 'primary' ? C.teal : 'rgba(255,255,255,0.5)'; ctx.shadowBlur = 24; }
+    const ctx = this.ctx, hov = this.hover === id, prs = this.pressed === id, style = THEME_STATE.btn;
+    const accent = kind === 'primary' ? C.teal : kind === 'danger' ? C.coral : null;
     const sink = prs ? 4 : 0;
-    rrect(ctx, x, y + sink, w, h - sink, h / 2); ctx.fillStyle = fill; ctx.fill();
-    ctx.shadowBlur = 0;
-    if (!prs && !disabled) { rrect(ctx, x + 2, y + 2, w - 4, h * 0.45, h / 2); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill(); }
-    if (hov && !disabled) { rrect(ctx, x, y + sink, w, h - sink, h / 2); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 3; ctx.stroke(); }
-    ctx.fillStyle = disabled ? C.dim : kind === 'primary' ? '#06211d' : C.text;
+    ctx.save();
+    if (style === 'stamp') { // B: ink-bordered tag / stamp on warm ground
+      if (!disabled && hov) { ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 12; }
+      rrect(ctx, x, y + sink, w, h - sink, 6);
+      ctx.fillStyle = disabled ? 'rgba(255,255,255,0.04)' : accent || 'rgba(255,240,210,0.06)';
+      ctx.fill(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = disabled ? C.dim : accent || C.text; ctx.lineWidth = 2.5; ctx.stroke();
+      if (!prs) { ctx.fillStyle = 'rgba(0,0,0,0.28)'; rrect(ctx, x + 3, y + h - 7 + sink, w - 6, 3, 1.5); ctx.fill(); }
+    } else if (style === 'hud') { // C: sharp instrument key, 1px border, corner ticks
+      rrect(ctx, x, y + sink, w, h - sink, 2);
+      ctx.fillStyle = disabled ? 'rgba(255,255,255,0.03)' : accent || (hov ? 'rgba(34,224,184,0.14)' : 'rgba(255,255,255,0.03)');
+      ctx.fill();
+      ctx.strokeStyle = disabled ? 'rgba(255,255,255,0.12)' : accent || (hov ? C.teal : 'rgba(255,255,255,0.28)');
+      ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.strokeStyle = disabled ? 'rgba(255,255,255,0.10)' : C.teal; ctx.lineWidth = 1.5;
+      const t = 6; ctx.beginPath();
+      ctx.moveTo(x + 1, y + sink + t); ctx.lineTo(x + 1, y + sink + 1); ctx.lineTo(x + t, y + sink + 1);
+      ctx.moveTo(x + w - t, y + h - sink - 1); ctx.lineTo(x + w - 1, y + h - sink - 1); ctx.lineTo(x + w - 1, y + h - sink - t);
+      ctx.stroke();
+    } else if (style === 'glass') { // A: soft-gradient glass key with accent edge-light
+      const r = Math.min(h / 2, h * 0.34);
+      if (!disabled && hov) { ctx.shadowColor = accent || 'rgba(140,200,255,0.6)'; ctx.shadowBlur = 26; }
+      const g = ctx.createLinearGradient(0, y + sink, 0, y + h);
+      if (accent) { g.addColorStop(0, accent); g.addColorStop(1, C.ink); }
+      else { g.addColorStop(0, hov ? 'rgba(255,255,255,0.20)' : 'rgba(255,255,255,0.12)'); g.addColorStop(1, 'rgba(255,255,255,0.05)'); }
+      rrect(ctx, x, y + sink, w, h - sink, r); ctx.fillStyle = disabled ? 'rgba(255,255,255,0.05)' : g; ctx.fill();
+      ctx.shadowBlur = 0;
+      if (!prs && !disabled) { rrect(ctx, x + 2, y + 2, w - 4, h * 0.42, r); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill(); }
+      rrect(ctx, x, y + sink, w, h - sink, r); ctx.strokeStyle = accent || 'rgba(160,210,255,0.35)'; ctx.lineWidth = hov ? 2.5 : 1.5; ctx.stroke();
+    } else { // classic pill (default, unchanged)
+      const fill = disabled ? 'rgba(255,255,255,0.05)' : kind === 'primary' ? C.teal : kind === 'danger' ? C.coral : 'rgba(255,255,255,0.10)';
+      if (!disabled && hov) { ctx.shadowColor = kind === 'primary' ? C.teal : 'rgba(255,255,255,0.5)'; ctx.shadowBlur = 24; }
+      rrect(ctx, x, y + sink, w, h - sink, h / 2); ctx.fillStyle = fill; ctx.fill();
+      ctx.shadowBlur = 0;
+      if (!prs && !disabled) { rrect(ctx, x + 2, y + 2, w - 4, h * 0.45, h / 2); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill(); }
+      if (hov && !disabled) { rrect(ctx, x, y + sink, w, h - sink, h / 2); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 3; ctx.stroke(); }
+    }
+    ctx.fillStyle = disabled ? C.dim : accent ? '#0a1214' : C.text;
     let size = px; ctx.font = font(size, 600);
     const text = (icon ? icon + '  ' : '') + label;
     while (ctx.measureText(text).width > w - 36 && size > 18) { size -= 1; ctx.font = font(size, 600); }
@@ -100,19 +159,50 @@ export class Panel {
   }
 
   redraw() {
-    const ctx = this.ctx, W = this.W, H = this.H;
+    const ctx = this.ctx, W = this.W, H = this.H, th = THEME_STATE;
     this.regions = [];
     ctx.clearRect(0, 0, W, H);
-    // glass body
-    rrect(ctx, 6, 6, W - 12, H - 12, 34); ctx.fillStyle = C.glass; ctx.fill();
-    const g = ctx.createLinearGradient(0, 0, 0, 120); g.addColorStop(0, 'rgba(255,255,255,0.10)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    rrect(ctx, 6, 6, W - 12, H - 12, 34); ctx.fillStyle = g; ctx.fill();
-    rrect(ctx, 6.5, 6.5, W - 13, H - 13, 34); ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 2; ctx.stroke();
+    const R = th.radius;
+    // body
+    rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = C.glass; ctx.fill();
+    const g = ctx.createLinearGradient(0, 0, 0, 120);
+    g.addColorStop(0, th.name === 'aurora' ? 'rgba(160,210,255,0.14)' : 'rgba(255,255,255,0.10)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = g; ctx.fill();
+    if (th.name === 'hud') { // C: faint grid, bright hairline, corner brackets
+      ctx.save(); rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.clip();
+      ctx.strokeStyle = 'rgba(34,224,184,0.05)'; ctx.lineWidth = 1;
+      for (let gx = 6; gx < W; gx += 48) { ctx.beginPath(); ctx.moveTo(gx, 6); ctx.lineTo(gx, H); ctx.stroke(); }
+      for (let gy = 6; gy < H; gy += 48) { ctx.beginPath(); ctx.moveTo(6, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+      ctx.restore();
+      rrect(ctx, 6.5, 6.5, W - 13, H - 13, R); ctx.strokeStyle = 'rgba(34,224,184,0.40)'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.strokeStyle = C.teal; ctx.lineWidth = 3; const b = 26; ctx.beginPath();
+      ctx.moveTo(8, 8 + b); ctx.lineTo(8, 8); ctx.lineTo(8 + b, 8);
+      ctx.moveTo(W - 8 - b, 8); ctx.lineTo(W - 8, 8); ctx.lineTo(W - 8, 8 + b);
+      ctx.moveTo(8, H - 8 - b); ctx.lineTo(8, H - 8); ctx.lineTo(8 + b, H - 8);
+      ctx.moveTo(W - 8 - b, H - 8); ctx.lineTo(W - 8, H - 8); ctx.lineTo(W - 8, H - 8 - b);
+      ctx.stroke();
+    } else if (th.name === 'notes') { // B: warm double border (printed-card feel)
+      rrect(ctx, 6.5, 6.5, W - 13, H - 13, R); ctx.strokeStyle = 'rgba(240,231,214,0.30)'; ctx.lineWidth = 2; ctx.stroke();
+      rrect(ctx, 12, 12, W - 24, H - 24, Math.max(2, R - 6)); ctx.strokeStyle = 'rgba(240,231,214,0.12)'; ctx.lineWidth = 1; ctx.stroke();
+    } else { // classic + aurora
+      rrect(ctx, 6.5, 6.5, W - 13, H - 13, R);
+      ctx.strokeStyle = th.name === 'aurora' ? 'rgba(120,190,255,0.30)' : 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 2; ctx.stroke();
+      if (th.name === 'aurora') { // accent edge-light along the top
+        const eg = ctx.createLinearGradient(0, 6, 0, 60); eg.addColorStop(0, 'rgba(79,216,255,0.30)'); eg.addColorStop(1, 'rgba(79,216,255,0)');
+        rrect(ctx, 6, 6, W - 12, 60, R); ctx.fillStyle = eg; ctx.fill();
+      }
+    }
     // grab bar
     const gw = W * 0.34, gx = (W - gw) / 2, grabHot = this.hover === '__grab' || this.dragging;
-    rrect(ctx, gx, 18, gw, 12, 6); ctx.fillStyle = grabHot ? C.teal : 'rgba(255,255,255,0.32)'; ctx.fill();
+    rrect(ctx, gx, 18, gw, 12, th.name === 'hud' ? 2 : 6);
+    ctx.fillStyle = grabHot ? C.teal : (th.name === 'notes' ? 'rgba(240,231,214,0.30)' : 'rgba(255,255,255,0.32)'); ctx.fill();
     this.region('__grab', gx - 40, 0, gw + 80, 52, null, { grab: true });
-    if (this.title) { ctx.font = font(30, 600); ctx.fillStyle = C.dim; ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.fillText(this.title.toUpperCase(), 40, 46); }
+    if (this.title) {
+      ctx.font = `600 30px ${th.titleFont}`; ctx.fillStyle = th.name === 'notes' ? C.amber : C.dim;
+      ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+      ctx.fillText(th.name === 'hud' ? '[ ' + this.title.toUpperCase() + ' ]' : this.title.toUpperCase(), 40, 46);
+    }
     ctx.textAlign = 'left';
     this.shimmerRect = null;
     this.render?.(ctx, this);
