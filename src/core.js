@@ -57,7 +57,7 @@ export function initCore(X) {
 
   /* ---------------- free-form conversation (anything parse() didn't match) ---------------- */
   const actCmd = (a) => { const q = /^question:(\d+)$/.exec(a); return q ? { type: 'question', n: q[1] } : { type: a, text: '' }; };
-  const chatCtx = () => ({ phase: K.phase, subject: subject(), task: K.assign?.title || K.plan?.summary || null, book: K.plan?.book ?? K.bookTold ?? null, page: K.plan?.page ?? null, questions: range(), current: K.q.n || null, lessonWaiting: !!K.lesson?.waiting });
+  const chatCtx = () => ({ phase: K.phase, subject: subject(), task: K.assign?.title || K.plan?.summary || null, book: K.plan?.book ?? K.bookTold ?? null, page: K.plan?.page ?? null, questions: range(), current: K.q.n || null, lessonWaiting: !!K.lesson?.waiting, asked: !!K.greeted });
   async function talkTo(t) {
     if (K.lesson?.waiting) return lessonAnswer(t);
     if (/book|worksheet|on screen|online|pdf|textbook/i.test(t)) K.bookTold = t.slice(0, 80); // he answered the book question
@@ -416,7 +416,7 @@ export function initCore(X) {
   }
 
   return {
-    voice, book, paper, layoutCore, tick, command, startSession() { K.phase = 'start'; startPanel.show(true); X.checkPanelShow(false); voice.start(X.micStream?.() || null).then(() => { if (!voice.muted) AI.speak('Hey — ready to do some homework? Tell me what you are working on.'); }).catch((e) => { K.voiceState = 'off'; K.heard = ''; K.voiceErr = e.name === 'NotAllowedError' ? 'Mic blocked. Close the app and reopen it.' : 'Mic: ' + (e.message || e.name || 'error'); }); dirtyAll(); },
+    voice, book, paper, layoutCore, tick, command, startSession() { K.phase = 'start'; startPanel.show(true); X.checkPanelShow(false); voice.start(X.micStream?.() || null).then(() => { K.greeted = true; if (!voice.muted) AI.speak('Hey — ready to do some homework? Tell me what you are working on.'); }).catch((e) => { K.voiceState = 'off'; K.heard = ''; K.voiceErr = e.name === 'NotAllowedError' ? 'Mic blocked. Close the app and reopen it.' : 'Mic: ' + (e.message || e.name || 'error'); }); dirtyAll(); },
     panels: { startPanel, notesPanel, assignPanel, questionPanel, lessonPanel, subjectPanel },
     nextStep, startLesson, planFrom, begin, refreshQuestion, explainHerWay, subjectHelp, startCalibration,
   };

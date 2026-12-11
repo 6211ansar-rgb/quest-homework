@@ -313,18 +313,23 @@ export function setVoice(v) { voice = v; localStorage.setItem('hw.voice', v); }
 export const getTts = () => ttsOk;
 export function setTts(on) { ttsOk = on; localStorage.setItem('hw.tts', on ? 'yes' : 'no'); }
 let current = null;
+let speakSeq = 0; // epoch: two speak() calls racing on fetch must not both play (the "two voices at once" bug)
 export let speaking = false;
-export function stopSpeaking() { speaking = false; if (current) { current.pause(); current = null; } window.speechSynthesis?.cancel?.(); }
+export function stopSpeaking() { speakSeq++; speaking = false; if (current) { current.pause(); current = null; } window.speechSynthesis?.cancel?.(); }
 /** Speak text; resolves when finished (or after a reading-time estimate if muted). */
 export async function speak(text, onStart) {
   stopSpeaking();
+  const my = ++speakSeq;
   const spoken = text.replace(/²/g, ' squared').replace(/³/g, ' cubed').replace(/√/g, 'the square root of ').replace(/±/g, 'plus or minus ').replace(/·/g, ' times ').replace(/≠/g, ' is not equal to ').replace(/≤/g, ' is at most ').replace(/≥/g, ' is at least ').replace(/π/g, 'pi');
   if (ttsOk) {
     try {
       const r = await fetch(`${API}/audio/speech`, { method: 'POST', headers: { Authorization: `Bearer ${getKey()}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', input: spoken.slice(0, 1000), voice, response_format: 'wav' }) });
+      if (my !== speakSeq) return; // a newer speak() took over while we were fetching
       if (r.ok) {
-        const a = new Audio(URL.createObjectURL(await r.blob())); current = a;
+        const blob = await r.blob();
+        if (my !== speakSeq) return;
+        const a = new Audio(URL.createObjectURL(blob)); current = a;
         speaking = true; try { return await new Promise((res) => { a.onended = res; a.onerror = res; a.onplay = () => onStart?.(a.duration);
           // WebView may block autoplay until the first touch: retry the play on the first gesture instead of failing silently
           a.play().catch(() => { const g = () => { document.removeEventListener('pointerdown', g); document.removeEventListener('keydown', g); a.play().catch(() => {}); };
@@ -351,7 +356,7 @@ export async function speak(text, onStart) {
 export function resetVoice() { ttsOk = true; localStorage.removeItem('hw.tts'); }
 
 /* ---------- free-form conversation: anything he says that is not a known command ---------- */
-const TUTOR = 'You are the voice of a calm, sharp homework tutor sitting beside a high-school student in AR. You hear what he says aloud; the session state says what is already known. Reply in JSON {"say":"...","act":...}: say is 1-3 short spoken sentences, warm and direct, no markdown, no lists, under 40 words; act is one of: null, "next", "finish", "check", "lesson", "erase", "hd", "clear", "paper", "yes", "no", or "question:N" / "nextQuestion" when he names a question number. Rules: if state.task is empty, ask him what homework he is doing; if he describes the task but state.book is null and he never said book, worksheet, pages or screen, ask exactly one short question asking whether it is from a book, a worksheet or on screen and which page, before anything else; answer his actual question when he asks one; never read the session state back to him.';
+const TUTOR = 'You are the voice of a calm, sharp homework tutor sitting beside a high-school student in AR. You hear what he says aloud; the session state says what is already known. Reply in JSON {"say":"...","act":...}: say is 1-3 short spoken sentences, warm and direct, no markdown, no lists, under 40 words; act is one of: null, "next", "finish", "check", "lesson", "erase", "hd", "clear", "paper", "yes", "no", or "question:N" / "nextQuestion" when he names a question number. Rules: if state.task is empty and state.asked is not true, ask him what homework he is doing; if state.asked is true the launch greeting already asked that — never ask it again, just prompt him to begin or ask what subject it is; if he describes the task but state.book is null and he never said book, worksheet, pages or screen, ask exactly one short question asking whether it is from a book, a worksheet or on screen and which page, before anything else; answer his actual question when he asks one; never read the session state back to him.';
 export async function talk(ctx, text) {
   const sys = TUTOR + ' Session state: ' + JSON.stringify(ctx);
   const user = JSON.stringify({ said: text });
