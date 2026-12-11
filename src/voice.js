@@ -11,9 +11,12 @@ export class Voice {
     this.onState = onState; this.onText = onText; this.onCommand = onCommand;
     this.on = false; this.muted = false; // every session starts listening; mute only lasts until the app closes this.level = 0; this.state = 'off';
   }
-  async start() {
+  async start(existing) {
     if (this.on) return; this.on = true;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    // existing: the stream (or promise) requested at launch, while the tap still counted
+    let stream;
+    try { stream = existing ? await existing : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (e) { this.on = false; throw e; }
     this.ctx = new AudioContext(); const rate = this.ctx.sampleRate;
     await this.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
     const src = this.ctx.createMediaStreamSource(stream), tap = new AudioWorkletNode(this.ctx, 'hw-tap');

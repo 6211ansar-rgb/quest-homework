@@ -398,7 +398,7 @@ export function initCore(X) {
   }
 
   return {
-    voice, book, paper, layoutCore, tick, command, startSession() { K.phase = 'start'; startPanel.show(true); X.checkPanelShow(false); voice.start().catch((e) => { K.voiceState = 'off'; K.heard = ''; K.voiceErr = e.message; }); dirtyAll(); },
+    voice, book, paper, layoutCore, tick, command, startSession() { K.phase = 'start'; startPanel.show(true); X.checkPanelShow(false); voice.start(X.micStream?.() || null).catch((e) => { K.voiceState = 'off'; K.heard = ''; K.voiceErr = e.name === 'NotAllowedError' ? 'Mic blocked. Close the app and reopen it.' : 'Mic: ' + (e.message || e.name || 'error'); }); dirtyAll(); },
     panels: { startPanel, notesPanel, assignPanel, questionPanel, lessonPanel, subjectPanel },
     nextStep, startLesson, planFrom, begin, refreshQuestion, explainHerWay, subjectHelp, startCalibration,
   };

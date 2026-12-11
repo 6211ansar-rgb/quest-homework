@@ -92,14 +92,15 @@ const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
     ['hd', hd.on ? 'HD off' : 'HD view', () => toggleHD(), { px: 26, kind: hd.on ? 'primary' : 'normal' }],
     ['re', 'Recenter', () => layout(true), { px: 26 }],
   ]);
-  ctx.font = font(24, 500); ctx.fillStyle = S.status.startsWith('!') ? C.coral : C.dim; ctx.textBaseline = 'top';
+  ctx.font = font(24, 500); ctx.textBaseline = 'top';
   const K = S.core, vs = K ? { ready: 'Listening', hearing: 'Hearing you…', thinking: 'Got it…', muted: 'Voice muted', off: '' }[K.voiceState] : '';
   const heard = K?.heard && performance.now() - (K.heardAt || 0) < 6000 ? ` · "${K.heard}"${K.heardCmd ? '' : ' (not a command)'}` : '';
-  const st = S.status.replace(/^!/, '') || (vs ? vs + heard : '') || (S.key.text ? `Key loaded: ${S.key.name || 'answer key'}` : 'No key yet: I\'ll solve the questions myself to mark them.');
+  const raw = K?.voiceErr ? '!' + K.voiceErr : S.status;
+  const st = raw.replace(/^!/, '') || (vs ? vs + heard : '') || (S.key.text ? `Key loaded: ${S.key.name || 'answer key'}` : 'No key yet: I\'ll solve the questions myself to mark them.');
   const last = AI.metrics[AI.metrics.length - 1];
   const sp = last ? `${last.name}: first word ${last.ttft} ms` : '';
   ctx.font = font(22, 600); const spW = sp ? ctx.measureText(sp).width : 0;
-  ctx.font = font(24, 500); ctx.fillStyle = S.status.startsWith('!') ? C.coral : C.dim;
+  ctx.font = font(24, 500); ctx.fillStyle = raw.startsWith('!') ? C.coral : C.dim;
   ctx.fillText(wrap(ctx, st, W - 90 - spW)[0], 36, 282);
   if (sp) { ctx.font = font(22, 600); ctx.fillStyle = last.ttft <= 1000 ? C.sage : C.amber; ctx.textAlign = 'right'; ctx.fillText(sp, W - 36, 283); ctx.textAlign = 'left'; }
 } });
@@ -688,11 +689,11 @@ function clearVisual() { if (visual) { visHolder.remove(visual); visual.traverse
 function closeExplain() { if (S.board.on) closeBoard(); exPanel.show(false); checkPanel.show(!S.live.on); clearVisual(); S.ex = null; S.exFor = null; dirtyAll(); }
 
 /* voice: one button records, the same button sends */
-let micStream = null;
+let micStream = null, micP = null; // micP: asked for at launch, before the room view can refuse it
 async function onAsk() {
   if (S.recording) { S.rec.stop(); return; }
   try {
-    micStream ||= await navigator.mediaDevices.getUserMedia({ audio: true });
+    micStream ||= await (micP || navigator.mediaDevices.getUserMedia({ audio: true }));
     const chunks = [], rec = new MediaRecorder(micStream);
     rec.ondataavailable = (e) => chunks.push(e.data);
     rec.onstop = async () => {
@@ -707,7 +708,7 @@ async function onAsk() {
       dirtyAll();
     };
     rec.start(); S.rec = rec; S.recording = true; S.status = 'Listening… press again when you\'re done'; dirtyAll();
-  } catch (e) { S.status = '!Microphone blocked: allow it in the browser settings.'; dirtyAll(); }
+  } catch (e) { S.status = '!Microphone blocked (' + (e.name || 'error') + '). Close the app and reopen it: it asks for the mic when it starts.'; dirtyAll(); }
 }
 
 /* answer key */
@@ -955,7 +956,7 @@ async function autopilot() { // sitting down: today's plan + the first worksheet
 }
 let laidOut = false;
 const core = initCore({
-  camera, toggleClear: () => toggleClear(), toggleHD: () => toggleHD(), S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
+  camera, micStream: () => micP, toggleClear: () => toggleClear(), toggleHD: () => toggleHD(), S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
   clearVisual, setVisual: (v) => { clearVisual(); visual = v; v.userData.t0 = performance.now(); visHolder.add(v); },
   keyVisible: () => keyPanel.visible, toggleKey: () => toggle(keyPanel), checkPanelShow: (v) => checkPanel.show(v),
   tracker: ensureTracker,
@@ -989,6 +990,9 @@ async function enterAR() {
   // ask for the camera now, while the tap still counts (it's refused once the room view is up), but don't wait for it
   const cam = stream ? Promise.resolve(stream) : startCamera(localStorage.getItem('hw.cam') || undefined);
   cam.catch(() => {});
+  // same for the mic: asked here, reused by voice listening and the Ask button
+  micP ||= navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  micP.catch((e) => { window.__micErr = (e.name || 'Error') + ': ' + e.message; });
   const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }).catch((e) => { say('Could not start AR: ' + e.message); return null; });
   if (!session) return;
   renderer.xr.setReferenceSpaceType('local-floor');
