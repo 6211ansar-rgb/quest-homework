@@ -17,6 +17,9 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'Content-Type',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+  // Chromium Private Network Access: an https page (github.io) talking to localhost/private IP
+  // sends a preflight with this header; answering it is what lets the fetch through
+  'Access-Control-Allow-Private-Network': 'true',
 };
 // GB needed on the GPU incl. KV-cache headroom; num_ctx is capped below so KV stays small
 const NEED = { 'qwen2.5vl:7b': 7, 'jarvis-heavy': 15, 'qwen3:4b-instruct': 3 };

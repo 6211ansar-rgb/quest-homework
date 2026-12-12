@@ -6,13 +6,27 @@ const API = 'https://api.groq.com/openai/v1';
 export const MODELS = { vision: 'qwen/qwen3.8-27b', reason: 'openai/gpt-oss-120b', fast: 'openai/gpt-oss-20b', speech: 'whisper-large-v3-turbo' };
 
 /* ---------- PC AI (local, no quota, no daily limit) ---------- */
-export const pc = { up: false, url: localStorage.getItem('hw.pcUrl') || 'http://192.168.50.131:8790', checked: 0 };
+// Probe order matters: the TWA page is https on github.io, which blocks raw http:// LAN fetches as
+// mixed content but TRUSTS http://127.0.0.1 — so the USB tunnel (adb reverse tcp:8790 tcp:8790) is
+// candidate 1 and the Wi-Fi LAN IP is candidate 2 (works once the router stops isolating clients,
+// or from the http emulator page). First one that answers /health wins and is remembered.
+const PC_CANDIDATES = ['http://127.0.0.1:8790', 'http://192.168.50.131:8790'];
+export const pc = { up: false, url: localStorage.getItem('hw.pcUrl') || '', checked: 0 };
 const PC_BY_VALUE = { [MODELS.vision]: 'qwen2.5vl:7b', [MODELS.reason]: 'jarvis-heavy', [MODELS.fast]: 'qwen3:4b-instruct' };
 export async function probePC() {
   pc.checked = Date.now();
-  try { pc.up = (await fetch(pc.url + '/health', { signal: AbortSignal.timeout(1200) })).ok; }
-  catch { pc.up = false; }
-  return pc.up;
+  const tryUrl = async (u) => {
+    try { return (await fetch(u + '/health', { signal: AbortSignal.timeout(1200) })).ok; } catch { return false; }
+  };
+  if (pc.url && await tryUrl(pc.url)) { pc.up = true; return true; }
+  const pinned = localStorage.getItem('hw.pcUrl');
+  if (!pinned) {
+    for (const c of PC_CANDIDATES) {
+      if (await tryUrl(c)) { pc.url = c; pc.up = true; return true; }
+    }
+  }
+  pc.up = false;
+  return false;
 }
 probePC(); setInterval(probePC, 60000); // re-check every minute: PC sleeps/wakes with his study sessions
 

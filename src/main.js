@@ -1228,6 +1228,7 @@ async function enterAR() {
   try { await renderer.xr.setSession(session); } catch (e) { session.end().catch(() => {}); return say('Could not start the 3D view: ' + e.message); }
   document.body.classList.add('in-xr');
   window.__xrSession = session; // debug hook: environmentBlendMode says whether the system composites passthrough
+  window.__pc = AI.pc; // debug hook: {up, url, checked} — which PC-AI endpoint the probe won
   // HD view is the room view ONLY when the system does not composite its own passthrough: if the session
   // reports alpha-blend, the system view beats our camera patch (sharper, zero latency) so HD stays off
   // unless he explicitly turned it on. 'opaque' = no passthrough at all, HD is the only room view.
