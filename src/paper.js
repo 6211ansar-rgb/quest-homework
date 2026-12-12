@@ -107,6 +107,12 @@ export class Paper {
   fx(now) { if (!this.pulses) return; this.pulses = this.pulses.filter((p) => { const k = (now - p.t0) / 700; if (k >= 1) { this.scene.remove(p.m); p.m.geometry.dispose(); return false; } p.m.scale.setScalar(1 + k * 2.2); p.m.material.opacity = 0.9 * (1 - k); return true; }); }
   /** Page point (u across, v down, 0..1) -> world. */
   world(u, v) { const c = this.corners; return c.tl.clone().addScaledVector(c.U, u + this.offset.u).addScaledVector(c.V, v + this.offset.v).addScaledVector(c.n, 0.0015); }
+  /** World point -> page coords (u across, v down) + signed distance to the page plane (n side is positive). */
+  pageOf(p) {
+    const c = this.corners; if (!c) return null;
+    const d = p.clone().sub(c.tl);
+    return { u: d.dot(c.U) / c.U.lengthSq(), v: d.dot(c.V) / c.V.lengthSq(), d: d.dot(c.n) };
+  }
 
   /** Image -> page mapping from the corners found in the camera frame. Null when the view can't be trusted. */
   mapper(analysis) {

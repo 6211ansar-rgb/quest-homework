@@ -108,7 +108,7 @@ export class Panel {
     this.tex.dispose(); this.tex = new THREE.CanvasTexture(this.canvas); this.tex.colorSpace = THREE.SRGBColorSpace;
     this.mesh.material.map = this.tex; this.dirty = true;
   }
-  show(v = true) { if (v && !this.visible) this.t0 = performance.now(); this.visible = v; this.group.visible = v; }
+  show(v = true) { if (v && !this.visible) this.t0 = performance.now(); this.visible = v; this.group.visible = v; if (v) this.dirty = true; } // data may have changed while hidden: always redraw on show
   get W() { return this.canvas.width; } get H() { return this.canvas.height; }
 
   /** Register a hit region; draws nothing. */
@@ -436,6 +436,38 @@ export class Input {
         if (!target || target.mode === 'ray' || target.c.z > 0.02) this.release(i);
       }
     }
+  }
+
+  /** Head-gaze dwell select: look at a button and hold ~1 s; a ring fills and fires it.
+   *  Quest WebXR has no eye-tracking module, so "gaze" is the head direction; the ring makes the dwell visible. */
+  gaze(now, headPos, headDir, on = true) {
+    const g = (this.gazeState ||= { p: null, id: null, t0: 0 });
+    if (!this.gazeRing) {
+      const grp = new THREE.Group(); grp.visible = false; this.scene.add(grp);
+      const mk = (geo, col) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthTest: false, blending: THREE.AdditiveBlending })); m.renderOrder = 14; grp.add(m); return m; };
+      this.gazeRing = { g: grp, track: mk(new THREE.RingGeometry(0.016, 0.0175, 48), 0x5ce1ff), arc: mk(new THREE.RingGeometry(0.016, 0.021, 48, 1, Math.PI / 2, 0.0001), 0x9ff9ff) };
+    }
+    const R = this.gazeRing;
+    const fail = () => { if (g.p) { g.p.hover = null; g.p.dirty = true; } g.p = null; g.id = null; R.g.visible = false; };
+    if (!on) return fail();
+    this.ray.set(headPos, headDir);
+    const meshes = this.panels.filter((p) => p.visible).map((p) => p.mesh);
+    const h = this.ray.intersectObjects(meshes, false)[0];
+    if (!h || h.distance < 0.25) return fail();
+    const p = h.object.userData.panel, c = p.toCanvas(h.point), r = p.hit(c.x, c.y);
+    if (!r || !r.onPress || r.grab) return fail();
+    if (g.p !== p || g.id !== r.id) {
+      if (g.p) { g.p.hover = null; g.p.dirty = true; }
+      g.p = p; g.id = r.id; g.t0 = now; p.hover = r.id; p.dirty = true; click(600);
+    }
+    const k = Math.min(1, (now - g.t0) / 1000);
+    R.g.visible = true;
+    const lx = (c.x / p.W - 0.5) * p.wM, ly = (0.5 - c.y / p.H) * p.hM;
+    R.g.position.copy(p.mesh.localToWorld(new THREE.Vector3(lx, ly, 0.006)));
+    R.g.quaternion.copy(p.mesh.getWorldQuaternion(new THREE.Quaternion()));
+    R.track.material.opacity = 0.25; R.arc.material.opacity = 0.9;
+    R.arc.geometry.dispose(); R.arc.geometry = new THREE.RingGeometry(0.016, 0.021, 48, 1, Math.PI / 2, -Math.PI * 2 * Math.max(0.0001, k));
+    if (k >= 1) { fail(); click(); this.pulse(R.g.position.clone()); try { r.onPress(c); } catch (e) { console.error(e); } }
   }
 
   pickGrabbable(i, src) {

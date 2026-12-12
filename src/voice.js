@@ -91,6 +91,7 @@ export function parse(raw) {
   if (/\b(erase|clear|remove) (that|it|the writing|the step)\b/.test(t)) return { type: 'erase' };
   if (/\b(teach me|go through (the |her )?notes|start (the )?lesson|lesson mode)\b/.test(t)) return { type: 'lesson' };
   if (/\b(quiz me|practice me|test me|drill me)\b/.test(t)) return { type: 'quiz' };
+  if (/\b(session report|summary report|report card|how did i do|how am i doing)\b/.test(t)) return { type: 'report' };
   if (/\b(got it|i get it|makes sense|i understand|continue|keep going|go on|yes)\b/.test(t)) return { type: 'yes', text: raw };
   if (/\b(no|not yet|i don'?t (get|understand)|confused|again|explain (it )?differently)\b/.test(t)) return { type: 'no', text: raw };
   if (/\b(why|how come|explain|what does|what is|what's|how do)\b/.test(t)) return { type: 'ask', text: raw };

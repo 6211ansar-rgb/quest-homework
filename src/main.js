@@ -24,6 +24,8 @@ const S = { // app state
   hand: null,
   prac: { quiz: null, i: 0, busy: '', result: null, score: 0, showAns: false, err: '' },
   board: { on: false, k: 0, reveal: 1, playing: false, notes: {}, busy: '' },
+  stats: { t0: 0, checks: 0, right: 0, wrong: 0, topics: {} }, pointAt: null, pageBoxes: [],
+  gaze: localStorage.getItem('hw.gaze') !== '0',
 };
 const mistakes = JSON.parse(localStorage.getItem('hw.mistakes') || '[]');
 function logMistake(m) {
@@ -90,6 +92,7 @@ const settingsPanel = mk({ w: 0.52, h: 0.38, minH: 0.34, title: 'Settings', rend
     () => { setTheme(t); dirtyAll(); }, { px: 21, kind: THEME_STATE.name === t ? 'primary' : 'normal' }));
   y += 64 + 24;
   p.button('tts', x, y, maxW, 72, AI.getTts() ? 'Voice output: on' : 'Voice output: off', () => { AI.setTts(!AI.getTts()); dirtyAll(); }, { px: 24 });
+  p.button('gaze', x, y + 84, maxW, 72, S.gaze ? 'Gaze select: on — look + hold' : 'Gaze select: off', () => { S.gaze = !S.gaze; localStorage.setItem('hw.gaze', S.gaze ? '1' : '0'); dirtyAll(); }, { px: 24 });
 } });
 
 const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
@@ -115,7 +118,7 @@ const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
   ]);
   ctx.font = font(24, 500); ctx.textBaseline = 'top';
   const K = S.core, vs = K ? { ready: 'Listening', hearing: 'Hearing you…', thinking: 'Got it…', muted: 'Voice muted', off: '' }[K.voiceState] : '';
-  const heard = K?.heard && performance.now() - (K.heardAt || 0) < 6000 ? ` · "${K.heard}"` : ''; // what he said is shown either way: chatter is a conversation now
+  const heard = K?.heard && performance.now() - (K.heardAt || 0) < 6000 ? ` · "${K.heard}"` : S.pointAt ? ' · pointing at a line — say "explain this"' : ''; // what he said is shown either way: chatter is a conversation now
   const raw = K?.voiceErr ? '!' + K.voiceErr : S.status;
   const st = raw.replace(/^!/, '') || (vs ? vs + heard : '') || (S.key.text ? `Key loaded: ${S.key.name || 'answer key'}` : 'No key yet: I\'ll solve the questions myself to mark them.');
   const last = AI.metrics[AI.metrics.length - 1];
@@ -124,6 +127,26 @@ const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
   ctx.font = font(24, 500); ctx.fillStyle = raw.startsWith('!') ? C.coral : C.dim;
   ctx.fillText(wrap(ctx, st, W - 90 - spW)[0], 36, 282);
   if (sp) { ctx.font = font(22, 600); ctx.fillStyle = last.ttft <= 1000 ? C.sage : C.amber; ctx.textAlign = 'right'; ctx.fillText(sp, W - 36, 283); ctx.textAlign = 'left'; }
+} });
+
+const reportPanel = mk({ w: 0.5, h: 0.3, minH: 0.26, title: 'Session report', render(ctx, p) {
+  const W = p.W, x = 40, maxW = W - 80; let y = 96;
+  const st = S.stats, mins = st.t0 ? Math.round((Date.now() - st.t0) / 60000) : 0;
+  const acc = st.checks ? Math.round((st.right / st.checks) * 100) : 0;
+  const line = (t, big) => { ctx.font = font(big ? 32 : 27, big ? 600 : 500); ctx.fillStyle = big ? C.text : C.dim; ctx.textBaseline = 'top'; ctx.fillText(t, x, y); y += big ? 44 : 38; };
+  line(st.t0 ? `Time on task: ${mins >= 60 ? Math.floor(mins / 60) + ' h ' : ''}${mins % 60} min` : 'No session yet', true);
+  line(`Questions checked: ${st.checks}   correct: ${st.right}   wrong: ${st.wrong}`);
+  line(`Accuracy so far: ${st.checks ? acc + '%' : '—'}`);
+  const top = Object.entries(st.topics).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const unfixed = mistakes.filter((m) => !m.fixed).length;
+  line(top.length ? 'Weak spots: ' + top.map(([k, n]) => `${k} ×${n}`).join(', ') : 'Weak spots: none logged yet');
+  line(`Mistakes logged: ${mistakes.length} (${unfixed} still open)`);
+  y = para(ctx, top.length ? `Next drill: say "quiz me" — I will drill ${top[0][0]} first` : 'Next: keep checking questions as you go', x, y, maxW, 27, C.text, 1.25, 600);
+  p.button('rep-copy', x, y + 14, (W - 96) / 2, 80, 'Copy report', () => {
+    const md = [`Homework session ${new Date(st.t0 || Date.now()).toLocaleString()}`, `Time: ${mins} min`, `Checked ${st.checks}, correct ${st.right}, wrong ${st.wrong} (${acc}%)`, top.length ? 'Weak: ' + top.map(([k, n]) => k + ' x' + n).join(', ') : 'Weak: none'].join('\n');
+    navigator.clipboard?.writeText(md).then(() => say('Report copied.'), () => say('Could not copy.')); dirtyAll();
+  }, { px: 24 });
+  p.button('rep-close', x + (W - 96) / 2 + 16, y + 14, (W - 96) / 2, 80, 'Close', () => reportPanel.show(false), { px: 24 });
 } });
 
 /* ---------- check panel ---------- */
@@ -634,6 +657,7 @@ function layout(force) {
   place(keyPanel, 32, 0.72, 0, head, yaw);
   for (const q of [gcPanel, planPanel, practicePanel]) place(q, 62, 0.8, 0.02, head, yaw);
   place(settingsPanel, -62, 0.8, 0.02, head, yaw);
+  place(reportPanel, 0, 0.92, 0.06, head, yaw); reportPanel.group.translateY(0.45); // above the start panel, never on top of it
   place(workPanel, 30, 0.74, 0.0, head, yaw); workPanel.group.translateX(0.05);
   place(exPanel, -4, 0.8, 0.1, head, yaw);
   for (const q of [livePanel, modelPanel]) { q.group.position.copy(checkPanel.group.position); q.group.quaternion.copy(checkPanel.group.quaternion); }
@@ -644,7 +668,7 @@ function layout(force) {
   if (force) panels.forEach((p) => { p.t0 = performance.now(); p.dirty = true; });
 }
 function toggle(p) { p.show(!p.visible); if (p === keyPanel && p.visible) workPanel.show(false); dock.dirty = true; }
-[keyPanel, gcPanel, exPanel, livePanel, modelPanel, planPanel, workPanel, practicePanel, boardPanel, settingsPanel].forEach((p) => p.show(false));
+[keyPanel, gcPanel, exPanel, livePanel, modelPanel, planPanel, workPanel, practicePanel, boardPanel, settingsPanel, reportPanel].forEach((p) => p.show(false));
 if (S.key.text) keyPanel.show(true);
 
 /* ---------------- flows ---------------- */
@@ -660,6 +684,12 @@ function onTrack(kind) {
   const T = tracker;
   if (kind === 'result' || kind === 'checked') {
     S.results = T.results; core?.refreshQuestion(false);
+    // page-space line boxes (image px -> page uv) so AR marks and point-to-ask anchor to real lines
+    const map = core.paper.mapper(T.last);
+    if (map && T.last?.lines?.length) S.pageBoxes = T.last.lines.map((l) => { const [u0, v0] = map(l.X, l.Y), [u1, v1] = map(l.X + l.Wd, l.Y + l.Hd); return { u0, v0, u1, v1, text: l.text || '' }; });
+    S.stats.checks = T.results.length; S.stats.right = T.results.filter((r) => r.correct).length; S.stats.wrong = S.stats.checks - S.stats.right;
+    for (const r of T.results) if (!r.correct && r.finished && r.topic) S.stats.topics[r.topic] = (S.stats.topics[r.topic] || 0) + 1;
+    drawMarks();
     for (const r of T.results) if ((!r.correct && r.finished) || r.badLine >= 0) {
       const id = r.n + '|' + (r.line?.text || r.answer);
       if (!loggedWrong.has(id)) { loggedWrong.add(id); const pq = problemOf(r); logMistake({ question: pq.question, answer: r.line?.text || r.answer, expected: r.expected, hint: r.hint, topic: r.topic, from: 'page' }); }
@@ -676,7 +706,7 @@ function onTrack(kind) {
 }
 /** Check page: the photo and every line outline appear at once; results stream in (or are already waiting). */
 async function onCheck() {
-  S.checkErr = ''; checkPanel.show(true); if (S.live.on) toggleWatch();
+  S.checkErr = ''; checkPanel.show(true); clearMarks(); if (S.live.on) toggleWatch();
   const T = ensureTracker();
   try {
     S.forceSnap = true;
@@ -690,6 +720,41 @@ async function onCheck() {
   } catch (e) { S.checkErr = e.message; }
   S.forceSnap = false; dirtyAll();
 }
+/* ---------------- AR teacher marks + point-to-ask highlight (anchored to real lines on the page) ---------------- */
+const marksGroup = new THREE.Group(); scene.add(marksGroup);
+function markSprite() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d');
+  x.lineWidth = 16; x.lineCap = 'round'; x.strokeStyle = x.shadowColor = '#ff5d5d'; x.shadowBlur = 20;
+  x.beginPath(); x.moveTo(34, 34); x.lineTo(94, 94); x.moveTo(94, 34); x.lineTo(34, 94); x.stroke();
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false })); s.renderOrder = 15; return s;
+}
+function clearMarks() { for (const m of [...marksGroup.children]) { marksGroup.remove(m); m.material.map?.dispose(); m.material.dispose(); } }
+/** Red crosses float just past the end of every line the checker flagged; they live in page space, so they sit on the real paper. */
+function drawMarks() {
+  clearMarks();
+  const T = tracker; if (!T?.results?.length || !core.paper.ready) return;
+  for (const r of T.results) {
+    if (!(r.badLine >= 0)) continue;
+    const b = S.pageBoxes[r.badLine - 1]; if (!b) continue;
+    const s = markSprite(); s.scale.setScalar(0.05);
+    s.position.copy(core.paper.world(Math.min(1.06, b.u1 + 0.045), (b.v0 + b.v1) / 2));
+    marksGroup.add(s);
+  }
+}
+// the line being pointed at gets a soft teal underline that follows it
+const pointHi = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x22e0b8, transparent: true, opacity: 0.22, depthTest: false, blending: THREE.AdditiveBlending }));
+pointHi.renderOrder = 14; pointHi.visible = false; scene.add(pointHi);
+function pointHiTick() {
+  const pa = S.pointAt; if (!pa || !core.paper.ready || !S.pageBoxes[pa.i]) { pointHi.visible = false; return; }
+  const b = S.pageBoxes[pa.i], c = core.paper.corners;
+  const a = core.paper.world(b.u0, b.v1 + 0.012), e = core.paper.world(b.u1, b.v1 + 0.012);
+  pointHi.visible = true;
+  pointHi.position.copy(a.clone().lerp(e, 0.5)).addScaledVector(c.n, 0.002);
+  pointHi.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(c.U.clone().normalize(), c.V.clone().normalize(), c.n.clone()));
+  pointHi.scale.set(Math.max(0.01, a.distanceTo(e)), 0.006, 1);
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function dirtyAll() { panels.forEach((p) => { p.dirty = true; }); }
 
@@ -986,6 +1051,7 @@ const XAPI = {
   keyVisible: () => keyPanel.visible, toggleKey: () => toggle(keyPanel), checkPanelShow: (v) => checkPanel.show(v),
   tracker: ensureTracker,
   openQuiz: () => { if (!practicePanel.visible) side(practicePanel); if (!S.prac.quiz && !S.prac.busy) startQuiz(); },
+  openReport: () => { reportPanel.show(true); }, pointText: () => S.pointAt?.text || null,
   loadDriveImages: async (id) => { if (window.__fakeDrive) return Promise.all(window.__fakeDrive(id).map(loadImg)); // test hook (only when a test sets it)
     const { blob, mime } = await GC.fetchDriveFile(id); const urls = mime === 'application/pdf' ? await pdfToImages(blob) : mime.startsWith('image/') ? [await blobToDataUrl(blob)] : null; if (!urls) throw new Error(`Can't open ${mime} notes yet.`); return Promise.all(urls.map(loadImg)); },
   fingertip: () => { if (window.__tip) return window.__tip.clone(); /* test hook */ for (const h of [input.hands[1], input.hands[0]]) { const j = h.joints?.['index-finger-tip']; if (j && j.visible !== false) return j.getWorldPosition(new THREE.Vector3()); } return null; },
@@ -1005,9 +1071,23 @@ renderer.setAnimationLoop((t, frame) => {
   hdTick(t);
   if (renderer.xr.isPresenting && frame) {
     lastPose = frame.getViewerPose(renderer.xr.getReferenceSpace()) || lastPose;
-    if (lastPose && !laidOut) { layout(true); laidOut = true; ensureTracker().start(); core.startSession(); }
+    if (lastPose && !laidOut) { layout(true); laidOut = true; ensureTracker().start(); core.startSession(); S.stats.t0 ||= Date.now(); }
   }
   if (renderer.xr.isPresenting && lastPose) zip.feed(XAPI.fingertip(), lastPose.transform.position, lastPose.transform.orientation, t);
+  // point-to-ask: a fingertip hovering over a written line scopes "explain this" to that line
+  { const tip = XAPI.fingertip();
+    if (core.paper.ready && tip) {
+      const pg = core.paper.pageOf(tip); let idx = -1;
+      if (pg && pg.d > -0.08 && pg.d < 0.32 && pg.u > -0.05 && pg.u < 1.05 && pg.v > -0.05 && pg.v < 1.05)
+        idx = S.pageBoxes.findIndex((b) => pg.u >= b.u0 - 0.012 && pg.u <= b.u1 + 0.012 && pg.v >= b.v0 - 0.014 && pg.v <= b.v1 + 0.014);
+      const cur = S.pointAt?.i ?? -1;
+      if (idx !== cur) { S.pointAt = idx >= 0 ? { i: idx, text: S.pageBoxes[idx].text } : null; dock.dirty = true; }
+    } else if (S.pointAt) { S.pointAt = null; dock.dirty = true; } }
+  pointHiTick();
+  if (renderer.xr.isPresenting && S.gaze && lastPose) {
+    const tp = lastPose.transform;
+    input.gaze(t, new THREE.Vector3(tp.position.x, tp.position.y, tp.position.z), new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(tp.orientation.x, tp.orientation.y, tp.orientation.z, tp.orientation.w)), true);
+  }
   core.tick(t);
   for (const p of panels) { p.tick(t); p.shimmer(p.visible ? p.shimmerRect : null); }
   // panels that measured their content grow or shrink (canvas px -> metres)
@@ -1134,5 +1214,5 @@ $('#camtest').onclick = async () => { try { await startCamera($('#cam').value ||
   if (location.hash.startsWith('#pair=')) { applyPair(decodeURIComponent(location.hash.slice(6))); history.replaceState(null, '', location.pathname + location.search); }
   const ok = navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
   if (!ok) { $('#enter').disabled = true; $('#enter').textContent = 'Open this page in the Quest browser'; }
-  if (params.has('emulate')) window.__hw = { core, get tracker() { return ensureTracker(); }, V, speedCard, input, S, panels, visHolder, layout, onCheck, openExplain, dirtyAll, AI, scene, camera, renderer, toggleWatch, makeModel, openBoard, startQuiz, logMistake, mistakes, weakSpots, side, makePlan, startHandIn, buildVisual, get visual() { return visual; }, set visual(v) { visual = v; } };
+  if (params.has('emulate')) window.__hw = { core, get tracker() { return ensureTracker(); }, V, speedCard, input, S, panels, get paper() { return core.paper; }, marksGroup, reportPanel, drawMarks, visHolder, layout, onCheck, openExplain, dirtyAll, AI, scene, camera, renderer, toggleWatch, makeModel, openBoard, startQuiz, logMistake, mistakes, weakSpots, side, makePlan, startHandIn, buildVisual, get visual() { return visual; }, set visual(v) { visual = v; } };
 })();
