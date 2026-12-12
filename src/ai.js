@@ -15,6 +15,27 @@ function record(m) {
 }
 const imgKB = (body) => { let n = 0; for (const msg of body.messages) if (Array.isArray(msg.content)) for (const c of msg.content) if (c.image_url) n += c.image_url.url.length * 0.75; return Math.round(n / 1024); };
 
+/* Groq counts image pixels against the DAILY token quota: one 1280x1280 passthrough photo burns
+   ~2k tokens per call and the free tier only has 200k/day. Downscale anything big to a 1100 px
+   JPEG before it leaves the device, and cache so repeated reads of the same photo cost nothing. */
+const shrinkCache = new Map();
+async function doShrink(dataUrl) {
+  try {
+    if (dataUrl.length < 300000) return dataUrl;
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = dataUrl; });
+    const s = Math.min(1, 1100 / Math.max(img.width, img.height));
+    if (s >= 1) return dataUrl;
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.82);
+  } catch { return dataUrl; }
+}
+export async function shrinkImage(dataUrl) {
+  let p = shrinkCache.get(dataUrl);
+  if (!p) { p = doShrink(dataUrl); shrinkCache.set(dataUrl, p); }
+  return p;
+}
+
 let extraCtx = '';
 export const setExtraCtx = (t) => { extraCtx = t || ''; };
 async function post(url, body) {
@@ -22,13 +43,21 @@ async function post(url, body) {
     const sys = body.messages.find((m) => m.role === 'system');
     if (sys && typeof sys.content === 'string') sys.content += `\n\nContext the student opened earlier (their teacher's posts about the current unit). Use it when relevant, never invent beyond it:\n${extraCtx}`;
   }
+  // Measured 2026-12-11: the on-demand tier caps qwen vision at 1000 OUTPUT tokens/min, so any
+  // vision call asking for 4000 is rejected before quota even matters. Clamp, and shrink images.
+  if (body.model === MODELS.vision && body.max_tokens > 950) body.max_tokens = 950;
+  if (Array.isArray(body.messages)) for (const m of body.messages) if (Array.isArray(m.content)) for (const c of m.content) if (c.image_url) c.image_url.url = await shrinkImage(c.image_url.url);
   for (let i = 0; ; i++) {
     const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${getKey()}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (r.ok) return r;
     if (r.status === 401) throw new Error('The AI key was refused. Pair again from the start page.');
-    if (r.status === 429 && i < 3) { // free-tier limit: wait exactly as long as Groq says
-      const wait = Math.min(12, parseFloat(r.headers.get('retry-after') || '2')); onBusy?.(`Busy for ${Math.ceil(wait)} s (free AI limit), retrying…`);
-      await new Promise((res) => setTimeout(res, wait * 1000)); onBusy?.(''); continue;
+    if (r.status === 429) {
+      const wait = parseFloat(r.headers.get('retry-after') || '2');
+      if (wait > 20) throw new Error('The free AI daily limit is used up — it resets once a day, so photo reading is paused until then. Voice and typing still work.');
+      if (i < 3) { // free-tier per-minute limit: wait exactly as long as Groq says
+        const w = Math.min(12, wait); onBusy?.(`Busy for ${Math.ceil(w)} s (free AI limit), retrying…`);
+        await new Promise((res) => setTimeout(res, w * 1000)); onBusy?.(''); continue;
+      }
     }
     if (i >= 1) throw new Error(`AI error ${r.status}: ${(await r.text()).slice(0, 200)}`);
     await new Promise((res) => setTimeout(res, 500));
