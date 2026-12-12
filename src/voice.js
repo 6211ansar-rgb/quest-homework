@@ -89,6 +89,8 @@ export function parse(raw) {
   if (/\b(clear view|magnif|zoom in|make it clearer|i can'?t read)\b/.test(t)) return { type: 'clear' };
   if (/\b(paper moved|move (the )?writing|set up (the )?paper|redo (the )?paper)\b/.test(t)) return { type: 'paper' };
   if (/\b(erase|clear|remove) (that|it|the writing|the step)\b/.test(t)) return { type: 'erase' };
+  if (/\b(classroom|google classroom|my classes)\b/.test(t)) return { type: 'gc' };
+  if (/\b(first unit|first item|first lesson|first homework|first one|pull up the lesson|open the lesson|the lesson she)\b/.test(t)) return { type: 'gcLesson' };
   if (/\b(teach me|go through (the |her )?notes|start (the )?lesson|lesson mode)\b/.test(t)) return { type: 'lesson' };
   if (/\b(quiz me|practice me|test me|drill me)\b/.test(t)) return { type: 'quiz' };
   if (/\b(session report|summary report|report card|how did i do|how am i doing)\b/.test(t)) return { type: 'report' };

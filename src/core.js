@@ -38,6 +38,8 @@ export function initCore(X) {
     if (c.type === 'clear') return X.toggleClear?.();
     if (c.type === 'quiz') return X.openQuiz?.(); // practice works without a session: the weak-spot list is its own thing
     if (c.type === 'report') return X.openReport?.(); // the session report works any time, even mid-plan
+    if (c.type === 'gc') return X.openGc?.(); // Classroom works any time, even mid-plan
+    if (c.type === 'gcLesson') return X.openGcLesson?.(c.text);
     if (c.type === 'explain') return c.stop ? stopExplain() : startExplain(); // explain-out-loud works any time too
     if (K.phase === 'start' && (c.type === 'plan' || c.type === 'ask' || c.type === 'lesson')) return planFrom(c.text || c.type);
     if (K.phase === 'start' && c.type === 'yes' && K.plan) return begin();
@@ -55,6 +57,8 @@ export function initCore(X) {
       case 'lesson': return startLesson();
       case 'quiz': return X.openQuiz?.();
       case 'report': return X.openReport?.();
+      case 'gc': return X.openGc?.();
+      case 'gcLesson': return X.openGcLesson?.(c.text);
       case 'yes': case 'no': if (K.lesson?.waiting) return lessonAnswer(c.text || c.type); if (c.type === 'no' && S.ex) return X.openExplain(S.exResult, S.exItem, 'different'); return;
       case 'ask': if (K.lesson?.waiting) return; if (subject() !== 'math') return subjectHelp(c.text); return explainHerWay(X.pointText?.() ? c.text + ' — the line I am pointing at reads: ' + X.pointText() : c.text);
       case 'plan': return;
@@ -212,14 +216,34 @@ export function initCore(X) {
     const part = L.part || {};
     if (L.busy && !part.say) { p.shimmerRect = { x: 24, y: y - 4, w: W - 48, h: 100 }; y = para(ctx, L.busy, x, y, maxW, 30, C.amber, 1.3, 600) + 10; }
     if (part.say) y = para(ctx, part.say, x, y, maxW, 32, C.text, 1.35, 500) + 14;
-    for (const st of (part.steps || []).slice(0, 6)) {
-      ctx.font = font(32, 600); const wl = wrap(ctx, st.do, maxW - 48), h = wl.length * 42 + 24;
-      rrect(ctx, x, y, maxW, h, 14); ctx.fillStyle = C.paper; ctx.fill(); para(ctx, st.do, x + 24, y + 12, maxW - 48, 32, C.ink, 1.3, 600); y += h + 6;
-      if (st.why) y = para(ctx, st.why, x + 10, y, maxW - 10, 24, C.dim, 1.3) + 10;
-    }
+    const steps = (part.steps || []).slice(0, 6);
+    const revKey = `${L.k}|${(part.say || '').length}`;
+    if (p._revKey !== revKey) { p._revKey = revKey; p._revT = performance.now(); }
+    const hs = steps.map((st) => { ctx.font = font(32, 600); return wrap(ctx, st.do, maxW - 48).length * 42 + 24; });
+    steps.forEach((st, i) => {
+      const a = Math.min(1, Math.max(0, (performance.now() - p._revT - i * 420) / 260)); // cards slide+fade in one by one
+      if (a < 1) p.dirty = true; // keep redrawing until the last card has landed
+      if (a > 0) {
+        ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - a) * 18);
+        rrect(ctx, x, y, maxW, hs[i], 14); ctx.fillStyle = C.paper; ctx.fill();
+        ctx.fillStyle = C.teal; rrect(ctx, x, y, 6, hs[i], 3); ctx.fill(); // left spine: reads as a step in a sequence
+        para(ctx, st.do, x + 24, y + 12, maxW - 48, 32, C.ink, 1.3, 600);
+        ctx.restore();
+      }
+      y += hs[i] + 6;
+      if (st.why) { if (a > 0.9) { ctx.save(); ctx.globalAlpha = a; y = para(ctx, st.why, x + 10, y, maxW - 10, 24, C.dim, 1.3) + 10; ctx.restore(); } else y += 36; }
+    });
     if (part.check?.question) {
       ctx.font = font(24, 700); ctx.fillStyle = C.amber; ctx.fillText('YOUR TURN (say your answer)', x, y + 6); y = para(ctx, part.check.question, x, y + 40, maxW, 32, C.text, 1.3, 600) + 8;
-      if (L.reply) y = para(ctx, L.reply, x, y, maxW, 28, L.ok ? C.sage : C.amber, 1.3, 600) + 8;
+      if (L.reply) { // coach card: green praise or a coral "let's fix this bit" — never a plain line of text
+        const good = !!L.ok, cc = good ? C.sage : C.coral;
+        ctx.font = font(28, 600); const wl = wrap(ctx, L.reply, maxW - 56); const hh = wl.length * 38 + 66;
+        rrect(ctx, x, y, maxW, hh, 16); ctx.fillStyle = good ? 'rgba(122,220,160,0.10)' : 'rgba(255,107,129,0.10)'; ctx.fill();
+        ctx.strokeStyle = cc; ctx.lineWidth = 2; ctx.stroke();
+        ctx.font = font(24, 700); ctx.fillStyle = cc; ctx.fillText(good ? '✓ NICE — that\'s the idea' : '↺ COACH — let\'s fix this bit', x + 24, y + 14);
+        para(ctx, L.reply, x + 24, y + 50, maxW - 48, 28, C.text, 1.3, 600);
+        y += hh + 12;
+      }
     }
     const by = y + 10;
     p.button('lb', x, by, 200, 76, '‹ Back', () => lessonGo(L.k - 1), { disabled: L.k === 0, px: 25 });
@@ -235,14 +259,33 @@ export function initCore(X) {
     const mode = K.plan?.mode || 'study', sub = subject();
     y = para(ctx, `${sub[0].toUpperCase() + sub.slice(1)} · ${mode}`, x, y, maxW, 30, C.amber, 1.2, 700) + 8;
     if (U.busy) { p.shimmerRect = { x: 24, y: y - 4, w: W - 48, h: 100 }; y = para(ctx, U.busy, x, y, maxW, 28, C.amber, 1.3, 600) + 10; }
-    if (U.out) y = para(ctx, U.out, x, y, maxW, 28, C.text, 1.4) + 12;
-    else if (!U.busy) y = para(ctx, mode === 'essay' ? 'Write, then say "check my writing" or press the button. I\'ll give feedback on thesis, evidence and structure, never rewrite it for you.' : 'Look at the page and ask anything, like "what does this paragraph mean?"', x, y, maxW, 28, C.dim) + 12;
+    p.glyph = { math: '∑', english: 'Aa', science: '⚛', history: '⌛' }[sub] || '✎'; // the panel wears its subject's symbol
+    if (U.out) {
+      const paras = U.out.split(/\n+/).filter((s) => s.trim());
+      if (p._revKey !== U.out.length) { p._revKey = U.out.length; p._revT = performance.now(); }
+      paras.forEach((s, i) => {
+        const a = Math.min(1, Math.max(0, (performance.now() - p._revT - i * 380) / 300));
+        if (a < 1) p.dirty = true;
+        ctx.font = font(28, 500); const wl = wrap(ctx, s, maxW - 40); const hh = wl.length * 28 * 1.4 + 18;
+        if (a > 0) { ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - a) * 16);
+          ctx.fillStyle = C.amber; rrect(ctx, x, y + 3, 5, hh - 6, 3); ctx.fill(); // one idea per card, left bar marks it
+          para(ctx, s, x + 20, y + 4, maxW - 40, 28, C.text, 1.4); ctx.restore(); }
+        y += hh + 10;
+      });
+      y += 4;
+    } else if (!U.busy) y = para(ctx, mode === 'essay' ? 'Write, then say "check my writing" or press the button. I\'ll give feedback on thesis, evidence and structure, never rewrite it for you.' : 'Look at the page and ask anything, like "what does this paragraph mean?"', x, y, maxW, 28, C.dim) + 12;
     const by = y + 4;
     p.button('s1', x, by, 330, 80, mode === 'essay' ? 'Check my writing' : 'Explain this page', () => subjectHelp(''), { kind: 'primary', px: 26 });
     p.button('s2', x + 344, by, 220, 80, 'Ask (voice)', X.onAsk, { px: 26 });
     p.wantH = by + 120;
   } });
 
+  // each panel wears its own colour + symbol so the chrome says what the panel holds
+  questionPanel.glyph = '#'; questionPanel.accent = C.teal;
+  lessonPanel.glyph = '∴'; lessonPanel.accent = C.teal;
+  subjectPanel.glyph = '✎'; subjectPanel.accent = C.amber;
+  notesPanel.glyph = '§'; notesPanel.accent = C.amber;
+  assignPanel.glyph = '✓'; assignPanel.accent = C.sage;
   [startPanel, notesPanel, assignPanel, questionPanel, lessonPanel, subjectPanel].forEach((q) => q.show(false));
 
   /* ---------------- layout ---------------- */
@@ -288,6 +331,7 @@ export function initCore(X) {
     const sub = subject(), mode = K.plan.mode;
     X.tracker().subject = subject;
     notesPanel.show(true); assignPanel.show(sub === 'math' && mode !== 'lesson');
+    questionPanel.show(false); subjectPanel.show(false); lessonPanel.show(false); // the centre slot holds exactly one panel
     if (sub === 'math' && mode === 'lesson') { lessonPanel.show(true); loadNotes().then(() => startLesson()); }
     else if (sub === 'math') { questionPanel.show(true); loadNotes(); refreshQuestion(true); }
     else { subjectPanel.show(true); loadNotes(); }

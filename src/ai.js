@@ -15,7 +15,13 @@ function record(m) {
 }
 const imgKB = (body) => { let n = 0; for (const msg of body.messages) if (Array.isArray(msg.content)) for (const c of msg.content) if (c.image_url) n += c.image_url.url.length * 0.75; return Math.round(n / 1024); };
 
+let extraCtx = '';
+export const setExtraCtx = (t) => { extraCtx = t || ''; };
 async function post(url, body) {
+  if (extraCtx && Array.isArray(body.messages)) { // the teacher-materials dossier the student opened: every prompt can use it
+    const sys = body.messages.find((m) => m.role === 'system');
+    if (sys && typeof sys.content === 'string') sys.content += `\n\nContext the student opened earlier (their teacher's posts about the current unit). Use it when relevant, never invent beyond it:\n${extraCtx}`;
+  }
   for (let i = 0; ; i++) {
     const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${getKey()}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (r.ok) return r;

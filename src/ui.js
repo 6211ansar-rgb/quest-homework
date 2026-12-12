@@ -59,8 +59,29 @@ export function rrect(ctx, x, y, w, h, r) {
   ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
 }
 
+/** AI math markup -> readable text: \frac{a}{b} -> (a)/(b), ^2 -> ², \Longleftrightarrow -> ⇔, \times -> ×. */
+export function cleanMath(s) {
+  let t = String(s ?? '');
+  const sup = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', n: 'ⁿ' };
+  t = t.replace(/\\\(([\s\S]*?)\\\)/g, '$1').replace(/\\\[[\s\S]*?\\\]/g, '$1');
+  t = t.replace(/\\Longleftrightarrow(?![a-zA-Z])/g, ' ⇔ ').replace(/\\Leftrightarrow(?![a-zA-Z])/g, ' ⇔ ')
+    .replace(/\\Rightarrow(?![a-zA-Z])/g, ' ⇒ ').replace(/\\rightarrow(?![a-zA-Z])/g, ' → ')
+    .replace(/\\times(?![a-zA-Z])/g, ' × ').replace(/\\div(?![a-zA-Z])/g, ' ÷ ').replace(/\\pm(?![a-zA-Z])/g, ' ± ')
+    .replace(/\\leq(?![a-zA-Z])/g, ' ≤ ').replace(/\\geq(?![a-zA-Z])/g, ' ≥ ').replace(/\\neq(?![a-zA-Z])/g, ' ≠ ')
+    .replace(/\\cdot(?![a-zA-Z])/g, ' · ').replace(/\\pi(?![a-zA-Z])/g, 'π').replace(/\\theta(?![a-zA-Z])/g, 'θ')
+    .replace(/\\sqrt\{([^{}]+)\}/g, '√($1)').replace(/\\sqrt(?![a-zA-Z{])/g, '√')
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
+    .replace(/\^\{([^{}]+)\}/g, (m, g) => g.split('').map((c) => sup[c] || c).join(''))
+    .replace(/\^([0-9n])/g, (m, g) => sup[g])
+    .replace(/_\{([^{}]+)\}/g, '($1)')
+    .replace(/\\[a-zA-Z]+/g, '').replace(/\\(?=\d)/g, '').replace(/[{}]/g, '').replace(/\\,/g, ' ').replace(/~/g, ' ')
+    .replace(/ {2,}/g, ' ');
+  return t;
+}
+
 /** Wrap text into lines that fit maxW; returns lines. */
 export function wrap(ctx, text, maxW) {
+  text = cleanMath(text);
   const out = [];
   for (const para of String(text ?? '').split('\n')) {
     let line = '';
@@ -147,16 +168,21 @@ export class Panel {
       ctx.shadowBlur = 0;
       if (!prs && !disabled) { rrect(ctx, x + 2, y + 2, w - 4, h * 0.42, r); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill(); }
       rrect(ctx, x, y + sink, w, h - sink, r); ctx.strokeStyle = accent || 'rgba(160,210,255,0.35)'; ctx.lineWidth = hov ? 2.5 : 1.5; ctx.stroke();
-    } else if (style === 'holo') { // D: thin luminous outlined key — transparent, glow on hover, no thick slab
-      const r = h / 2;
-      if (!disabled && hov) { ctx.shadowColor = accent || C.teal; ctx.shadowBlur = 20; }
+    } else if (style === 'holo') { // D: luminous key with a real body — gradient glass, rim light, under-glow line
+      const r = Math.min(h / 2, 26);
+      if (!disabled && (hov || prs)) { ctx.shadowColor = accent || C.teal; ctx.shadowBlur = prs ? 8 : 22; }
+      const g = ctx.createLinearGradient(0, y + sink, 0, y + h);
+      if (accent) { g.addColorStop(0, accent === C.coral ? 'rgba(255,107,129,0.55)' : 'rgba(92,225,255,0.50)'); g.addColorStop(1, 'rgba(10,26,40,0.55)'); }
+      else { g.addColorStop(0, hov ? 'rgba(150,220,255,0.20)' : 'rgba(150,220,255,0.09)'); g.addColorStop(1, 'rgba(10,20,34,0.30)'); }
+      rrect(ctx, x, y + sink, w, h - sink, r); ctx.fillStyle = disabled ? 'rgba(255,255,255,0.03)' : g; ctx.fill(); ctx.shadowBlur = 0;
+      if (!prs && !disabled) { rrect(ctx, x + 2, y + sink + 2, w - 4, (h - sink) * 0.45, r); ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fill(); }
       rrect(ctx, x, y + sink, w, h - sink, r);
-      ctx.fillStyle = disabled ? 'rgba(255,255,255,0.02)'
-        : accent ? (hov ? (accent === C.coral ? 'rgba(255,107,129,0.20)' : 'rgba(92,225,255,0.20)') : (accent === C.coral ? 'rgba(255,107,129,0.10)' : 'rgba(92,225,255,0.10)'))
-        : (hov ? 'rgba(92,225,255,0.12)' : 'rgba(255,255,255,0.02)');
-      ctx.fill(); ctx.shadowBlur = 0;
-      ctx.strokeStyle = disabled ? 'rgba(255,255,255,0.12)' : accent || (hov ? C.teal : 'rgba(150,220,255,0.42)');
-      ctx.lineWidth = hov ? 2 : 1.25; ctx.stroke();
+      ctx.strokeStyle = disabled ? 'rgba(255,255,255,0.12)' : accent || (hov ? C.teal : 'rgba(150,220,255,0.55)');
+      ctx.lineWidth = hov ? 2.2 : 1.4; ctx.stroke();
+      if (!disabled) { // under-glow line: the key reads as lit from below, like a console control
+        ctx.save(); ctx.globalAlpha = hov ? 0.9 : 0.4; ctx.strokeStyle = accent || C.teal; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x + r * 0.8, y + h - 3 + sink); ctx.lineTo(x + w - r * 0.8, y + h - 3 + sink); ctx.stroke(); ctx.restore();
+      }
     } else { // classic pill (default, unchanged)
       const fill = disabled ? 'rgba(255,255,255,0.05)' : kind === 'primary' ? C.teal : kind === 'danger' ? C.coral : 'rgba(255,255,255,0.10)';
       if (!disabled && hov) { ctx.shadowColor = kind === 'primary' ? C.teal : 'rgba(255,255,255,0.5)'; ctx.shadowBlur = 24; }
@@ -166,7 +192,7 @@ export class Panel {
       if (hov && !disabled) { rrect(ctx, x, y + sink, w, h - sink, h / 2); ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 3; ctx.stroke(); }
     }
     const holo = THEME_STATE.btn === 'holo';
-    ctx.fillStyle = disabled ? C.dim : holo ? C.text : accent ? '#0a1214' : C.text;
+    ctx.fillStyle = disabled ? C.dim : holo ? (accent ? '#06121a' : C.text) : accent ? '#0a1214' : C.text;
     let size = px; ctx.font = font(size, holo ? 500 : 600);
     if (holo) { try { ctx.letterSpacing = '1px'; } catch {} }
     const text = (icon ? icon + '  ' : '') + label;
@@ -246,17 +272,32 @@ export class Panel {
     if (th.name === 'holo') { ctx.save(); if (grabHot) { ctx.shadowColor = C.teal; ctx.shadowBlur = 12; } ctx.fillStyle = grabHot ? C.teal : 'rgba(120,225,255,0.45)'; ctx.fill(); ctx.restore(); }
     else { ctx.fillStyle = grabHot ? C.teal : (th.name === 'notes' ? 'rgba(240,231,214,0.30)' : 'rgba(255,255,255,0.32)'); ctx.fill(); }
     this.region('__grab', gx - 40, 0, gw + 80, 52, null, { grab: true });
+    if (this.accent) { // content-shaped header: the panel carries its own subject's colour, not a generic tint
+      const ab = ctx.createLinearGradient(0, 6, 0, 110);
+      ab.addColorStop(0, this.accent + '2e'); ab.addColorStop(1, this.accent + '00');
+      rrect(ctx, 6, 6, W - 12, 104, R); ctx.fillStyle = ab; ctx.fill();
+    }
+    if (this.glyph) { // medallion: the panel wears the symbol of what it holds
+      ctx.save(); ctx.beginPath(); ctx.arc(52, 52, 27, 0, 7);
+      ctx.fillStyle = (this.accent || C.teal) + '22'; ctx.fill();
+      ctx.strokeStyle = this.accent || C.teal; ctx.lineWidth = 2;
+      ctx.shadowColor = this.accent || C.teal; ctx.shadowBlur = 10; ctx.stroke(); ctx.shadowBlur = 0;
+      ctx.font = font(26, 700); ctx.fillStyle = this.accent || C.teal;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(this.glyph, 52, 53);
+      ctx.restore(); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    }
     if (this.title) {
       ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+      const tx = this.glyph ? 96 : 40;
       if (th.name === 'holo') {
         ctx.font = font(26, 500); ctx.fillStyle = 'rgba(190,240,255,0.92)';
         try { ctx.letterSpacing = '3px'; } catch {}
         ctx.save(); ctx.shadowColor = 'rgba(92,225,255,0.5)'; ctx.shadowBlur = 10;
-        ctx.fillText(this.title.toUpperCase(), 40, 46); ctx.restore();
+        ctx.fillText(this.title.toUpperCase(), tx, 46); ctx.restore();
         try { ctx.letterSpacing = '0px'; } catch {}
       } else {
         ctx.font = `600 30px ${th.titleFont}`; ctx.fillStyle = th.name === 'notes' ? C.amber : C.dim;
-        ctx.fillText(th.name === 'hud' ? '[ ' + this.title.toUpperCase() + ' ]' : this.title.toUpperCase(), 40, 46);
+        ctx.fillText(th.name === 'hud' ? '[ ' + this.title.toUpperCase() + ' ]' : this.title.toUpperCase(), tx, 46);
       }
     }
     ctx.textAlign = 'left';

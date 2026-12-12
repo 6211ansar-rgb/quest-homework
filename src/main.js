@@ -14,7 +14,7 @@ const params = new URLSearchParams(location.search);
 const S = { // app state
   photo: null, photoImg: null, items: [], results: [], checking: '', checkErr: '', count: 0,
   key: { text: localStorage.getItem('hw.keyText') || '', pages: [], page: 0, name: localStorage.getItem('hw.keyName') || '', busy: '' },
-  gc: { list: [], open: null, busy: '', err: '', page: 0 },
+  gc: { list: [], open: null, busy: '', err: '', page: 0, lesson: null },
   ex: null, exStep: 0, exBusy: '', exErr: '', exFor: null, reply: '', replyBusy: false,
   rec: null, recording: false, askBusy: '', status: '',
   live: { on: false, problem: '', lines: [], bad: -1, hint: '', done: false, praise: '', busy: false, err: '', sig: '' },
@@ -45,6 +45,29 @@ async function startCamera(deviceId) {
   video.srcObject = stream; await video.play().catch(() => {});
   localStorage.setItem('hw.cam', stream.getVideoTracks()[0]?.getSettings().deviceId || '');
   return stream;
+}
+/* HD room view: the passthrough cameras' own feed, opened at launch (same window as mic/cam) because
+   getUserMedia hangs once the immersive session is up. Outward-facing pair = stereo passthrough. */
+let hdPre = null;
+function openHdStreams() {
+  hdPre ||= (async () => {
+    try {
+      const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+      const out = devs.filter((d) => /back|outward/i.test(d.label));
+      const pick = (out.length >= 2 ? out : devs).slice(0, 2);
+      const eyes = [];
+      for (const d of pick) {
+        const st = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: { ideal: 1728 }, height: { ideal: 1728 } }, audio: false }).catch(() => null);
+        if (!st) continue;
+        const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, srcObject: st });
+        v.play().catch(() => {});
+        eyes.push({ v, st });
+      }
+      window.__hdDbg = () => ({ labels: devs.map((d) => d.label), picked: pick.map((d) => d.label), sizes: eyes.map((e) => e.v.videoWidth + 'x' + e.v.videoHeight) });
+      return eyes;
+    } catch { return []; }
+  })();
+  return hdPre;
 }
 window.__hwDbg = () => ({ camOk: !!window.__camOk, micOk: !!window.__micOk, camErr: window.__camErr || null, micErr: window.__micErr || null, hasStream: !!stream, videoW: video.videoWidth, videoReady: video.readyState, camSaved: localStorage.getItem('hw.cam') || '', dockN: dock ? dock.group.getWorldDirection(new THREE.Vector3()).toArray().map((v) => +v.toFixed(3)) : null, dockP: dock ? dock.group.position.toArray().map((v) => +v.toFixed(3)) : null, camP: camera.position.toArray().map((v) => +v.toFixed(3)), camQ: camera.quaternion.toArray().map((v) => +v.toFixed(3)) });
 let fakeImg = null;
@@ -243,6 +266,26 @@ const gcPanel = mk({ w: 0.6, h: 0.7, title: 'Classroom', render(ctx, p) {
   }
   if (S.gc.busy && !S.gc.list.length) { para(ctx, S.gc.busy, x, y, maxW, 32, C.amber, 1.3, 600); p.shimmerRect = { x: 20, y: 84, w: W - 40, h: 120 }; return; }
   if (S.gc.err) { y = para(ctx, S.gc.err, x, y, maxW, 30, C.coral); p.button('rl', x, y + 12, 240, 80, 'Retry', loadGc, { kind: 'primary' }); return; }
+  const L = S.gc.lesson;
+  if (L) {
+    p.button('lback', x, y - 8, 170, 70, '‹ Back', () => { S.gc.lesson = null; gcPanel.dirty = true; });
+    y += 80;
+    y = para(ctx, L.unit, x, y, maxW, 34, C.text, 1.25, 700);
+    ctx.font = font(26, 500); ctx.fillStyle = C.dim; ctx.textBaseline = 'top';
+    ctx.fillText(`${L.sources.length} thing${L.sources.length === 1 ? '' : 's'} your teacher posted about this unit`, x, y + 6); y += 52;
+    if (L.busy) { para(ctx, L.busy, x, y, maxW, 30, C.amber, 1.3, 600); p.shimmerRect = { x: 20, y: 84, w: W - 40, h: 120 }; return; }
+    const all = [];
+    for (const ln of L.text.split('\n')) all.push(...wrap(ctx, ln, maxW).map((s, i) => (i ? '   ' + s : s)));
+    const per = 13, pages = Math.max(1, Math.ceil(all.length / per)), pg = Math.min(L.page, pages - 1);
+    ctx.font = font(27, 500); ctx.fillStyle = C.text;
+    all.slice(pg * per, pg * per + per).forEach((s, i) => ctx.fillText(s, x, y + i * 38));
+    const by = p.H - 100;
+    p.button('lprev', x, by, 130, 80, '‹', () => { L.page = (pg + pages - 1) % pages; gcPanel.dirty = true; }, { px: 26 });
+    ctx.font = font(26, 600); ctx.fillStyle = C.dim; ctx.textAlign = 'center'; ctx.fillText(`${pg + 1}/${pages}`, x + 205, by + 26); ctx.textAlign = 'left';
+    p.button('lnext', x + 240, by, 130, 80, '›', () => { L.page = (pg + 1) % pages; gcPanel.dirty = true; }, { px: 26 });
+    p.button('lteach', W - 36 - 320, by, 320, 80, 'Teach me this', () => teachFromLesson(), { kind: 'primary', px: 26 });
+    return;
+  }
   const open = S.gc.open;
   if (open) {
     p.button('back', x, y - 8, 170, 70, '‹ Back', () => { S.gc.open = null; gcPanel.dirty = true; });
@@ -507,6 +550,9 @@ const practicePanel = mk({ w: 0.6, h: 0.7, minH: 0.35, title: 'Practice', render
 
 /* ---------- whiteboard teacher ---------- */
 const BOARD_FONT = '"Kalam", "Segoe Print", "Comic Sans MS", cursive';
+gcPanel.glyph = '▤'; gcPanel.accent = C.teal;
+practicePanel.glyph = '✓'; practicePanel.accent = C.sage;
+reportPanel.glyph = '▤'; reportPanel.accent = C.amber;
 const boardPanel = mk({ w: 1.04, h: 0.6, title: '', render(ctx, p) {
   const W = p.W, H = p.H, B = S.board, e = S.ex; if (!e) return;
   ctx.clearRect(0, 0, W, H); p.regions = [];
@@ -594,21 +640,20 @@ function toggleClear(v = !clear.g.visible) {
    your head never drags the picture along. hd.delay is the camera latency (tunable while wearing it). */
 const hd = { on: false, delay: +(localStorage.getItem('hw.hdDelay') || 70), poses: [], eyes: [] };
 async function toggleHD(v = !hd.on) {
-  hd.on = v; dock.dirty = true;
+  hd.on = v; dock.dirty = true; localStorage.setItem('hw.hd', v ? '1' : '0');
   if (!v) { hd.eyes.forEach((e) => { e.mesh.visible = false; }); hdBar.show(false); return; }
   if (!hd.eyes.length) {
-    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
-    const ids = devs.length > 1 ? [devs[0].deviceId, devs[1].deviceId] : [null];
-    for (let i = 0; i < ids.length; i++) {
-      let st = i === 0 && stream ? stream : null;
-      if (!st) st = await navigator.mediaDevices.getUserMedia({ video: { deviceId: ids[i] ? { exact: ids[i] } : undefined, width: { ideal: 1728 }, height: { ideal: 1728 } } }).catch(() => null);
-      if (!st) continue;
-      const v = i === 0 && st === stream ? video : Object.assign(document.createElement('video'), { muted: true, playsInline: true, srcObject: st }); v.play().catch(() => {});
+    const pre = await openHdStreams(); // launched at boot: no getUserMedia inside the session
+    const srcs = [];
+    if (stream) srcs.push(video); // the launch camera (the one he picked for reading pages) goes first
+    for (const e of pre) if (!srcs.includes(e.v)) srcs.push(e.v);
+    for (let i = 0; i < srcs.length; i++) {
+      const v = srcs[i];
       const tex = new THREE.VideoTexture(v); tex.colorSpace = THREE.SRGBColorSpace;
       // a curved screen 1.3 m away covering the camera's ~ 90° view
       const geo = new THREE.SphereGeometry(1.3, 64, 48, Math.PI * 1.25, Math.PI * 0.5, Math.PI * 0.27, Math.PI * 0.46); geo.scale(-1, 1, 1);
       const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, depthWrite: false })); mesh.renderOrder = -1;
-      if (ids.length > 1) { mesh.layers.set(i === 0 ? 1 : 2); } // left camera -> left eye, right camera -> right eye
+      if (srcs.length > 1) { mesh.layers.set(i === 0 ? 1 : 2); } // left camera -> left eye, right camera -> right eye
       scene.add(mesh); hd.eyes.push({ mesh, v, tex, last: -1 });
     }
     if (hd.eyes.length === 1) hd.eyes[0].mesh.layers.set(0);
@@ -653,7 +698,7 @@ function layout(force) {
   else { camera.getWorldPosition(head); camera.getWorldQuaternion(q); }
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
   const yaw = Math.atan2(-dir.x, -dir.z);
-  place(dock, 0, 0.5, -0.22, head, yaw);
+  place(dock, 0, 0.62, -0.33, head, yaw); // farther + lower: its top edge clears the panels' bottom edge
   place(checkPanel, -32, 0.72, 0, head, yaw);
   place(keyPanel, 32, 0.72, 0, head, yaw);
   for (const q of [gcPanel, planPanel, practicePanel]) place(q, 62, 0.8, 0.02, head, yaw);
@@ -842,6 +887,38 @@ async function pdfToImages(blob) {
   }
   return out;
 }
+/* ---------------- "pull up the first lesson": homework post -> unit -> everything the teacher posted ---------------- */
+const imgToUrl = (im) => { const c = document.createElement('canvas'); c.width = im.naturalWidth || im.width; c.height = im.naturalHeight || im.height; c.getContext('2d').drawImage(im, 0, 0); return c.toDataURL('image/jpeg', 0.85); };
+async function openGcLesson(want) {
+  if (!GC.signedIn()) { side(gcPanel); S.gc.err = 'Sign in to Classroom first (step 2 on the PC page).'; gcPanel.dirty = true; AI.speak('Sign in to Classroom first, then ask me again.'); return; }
+  if (!S.gc.list.length) { S.gc.list = GC.cached(); if (!S.gc.list.length) await loadGc(); }
+  const works = S.gc.list.filter((i) => i.type === 'work');
+  const post = works.find((i) => GC.unitsOf(i).length) || works[0]; // the homework post that lists the units
+  if (!post) { AI.speak('I could not find a homework post in Classroom yet.'); return; }
+  const units = GC.unitsOf(post);
+  const unit = (want && units.find((u) => GC.matchesFor([post], want).length)) || units[0] || post.title;
+  const sources = GC.matchesFor(S.gc.list, unit);
+  S.gc.lesson = { unit, sources, page: 0, busy: 'Reading what your teacher posted…', text: '' };
+  [planPanel, gcPanel, practicePanel].forEach((q) => q.show(false)); gcPanel.show(true); dirtyAll();
+  try {
+    const parts = [`Homework post: ${post.title} (${post.course})`, post.text];
+    for (const s of sources.slice(0, 4)) {
+      parts.push(`--- ${s.title} (${s.course}) ---`, s.text || '');
+      const f = s.files.find((x) => x.kind === 'drive');
+      if (f) { try { const imgs = await loadSheet(s); if (imgs?.length) parts.push(await AI.readKey(imgs.slice(0, 3).map(imgToUrl))); } catch { /* a file we can't read yet doesn't block the rest */ } }
+    }
+    S.gc.lesson.text = parts.filter(Boolean).join('\n');
+    AI.setExtraCtx(S.gc.lesson.text.slice(0, 2500));
+  } catch (e) { S.gc.lesson.text = S.gc.lesson.text || post.text || ''; }
+  S.gc.lesson.busy = ''; gcPanel.dirty = true;
+  AI.speak(`Found it. ${unit}. I opened everything your teacher posted for it — ${sources.length} thing${sources.length === 1 ? '' : 's'}. Read through it, then say teach me this when you want me to go over it with you.`);
+}
+function teachFromLesson() {
+  const L = S.gc.lesson; if (!L) return;
+  AI.speak(`Okay — teaching you ${L.unit} from what your teacher posted.`);
+  command({ type: 'ask', text: `Teach me ${L.unit}. Use what my teacher posted about it (it is in your context) — go step by step like she taught it, and check I understood.` });
+}
+
 async function loadGc() { // shows the cached list instantly, refreshes behind it
   if (!S.gc.list.length) S.gc.list = GC.cached();
   S.gc.busy = 'Loading your classes…'; S.gc.err = ''; gcPanel.dirty = true;
@@ -1053,6 +1130,8 @@ const XAPI = {
   tracker: ensureTracker,
   openQuiz: () => { if (!practicePanel.visible) side(practicePanel); if (!S.prac.quiz && !S.prac.busy) startQuiz(); },
   openReport: () => { reportPanel.show(true); }, pointText: () => S.pointAt?.text || null,
+  openGc: () => { [planPanel, gcPanel, practicePanel].forEach((q) => q.show(false)); gcPanel.show(true); if (!S.gc.list.length) loadGc(); dirtyAll(); },
+  openGcLesson: (want) => openGcLesson(want),
   loadDriveImages: async (id) => { if (window.__fakeDrive) return Promise.all(window.__fakeDrive(id).map(loadImg)); // test hook (only when a test sets it)
     const { blob, mime } = await GC.fetchDriveFile(id); const urls = mime === 'application/pdf' ? await pdfToImages(blob) : mime.startsWith('image/') ? [await blobToDataUrl(blob)] : null; if (!urls) throw new Error(`Can't open ${mime} notes yet.`); return Promise.all(urls.map(loadImg)); },
   fingertip: () => { if (window.__tip) return window.__tip.clone(); /* test hook */ for (const h of [input.hands[1], input.hands[0]]) { const j = h.joints?.['index-finger-tip']; if (j && j.visible !== false) return j.getWorldPosition(new THREE.Vector3()); } return null; },
@@ -1113,11 +1192,15 @@ async function enterAR() {
   micP ||= navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   micP.catch((e) => { window.__micErr = (e.name || 'Error') + ': ' + e.message; });
   micP.then(() => { window.__micOk = 1; }, () => {});
+  openHdStreams().catch(() => {}); // the good room feed, opened in the same pre-session window
   const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }).catch((e) => { say('Could not start AR: ' + e.message); return null; });
   if (!session) return;
   renderer.xr.setReferenceSpaceType('local-floor');
   try { await renderer.xr.setSession(session); } catch (e) { session.end().catch(() => {}); return say('Could not start the 3D view: ' + e.message); }
   document.body.classList.add('in-xr');
+  // the raw passthrough feed is the default room view now (the system composite looks like a security cam);
+  // "HD view" on the dock or voice switches back to the see-through composite
+  if (localStorage.getItem('hw.hd') !== '0') openHdStreams().then((e) => { if (e.length && !hd.on) toggleHD(true); });
   if (GC.getClientId() && !GC.signedIn() && localStorage.getItem('hw.gcOk')) { say('Signing in to Classroom…'); GC.signIn().catch(() => {}); } // only once it has worked before
   // camera after the room view: it can't start while the headset's loading screen is up
   cam.catch((e) => { window.__camErr = e.name + ': ' + e.message; AI.speak('I cannot use the camera yet. ' + e.message); });

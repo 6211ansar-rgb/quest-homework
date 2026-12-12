@@ -133,6 +133,30 @@ export async function turnIn(item, files) {
   }
 }
 
+/** Split a homework post's description into the units it lists ("1. Unit 3 — due Dec 15", "- Unit 3"). */
+export function unitsOf(item) {
+  const out = [];
+  for (const l of String(item?.text || '').split(/\n+/).map((s) => s.trim()).filter(Boolean)) {
+    const m = l.match(/^(?:\d+[.)]|[-•*])\s*(.+?)\s*(?:[-–—]\s*due\b.*)?$/i);
+    if (m) out.push(m[1].replace(/\s*\([^)]*\)\s*$/, '').trim());
+  }
+  return out;
+}
+const toks = (s) => new Set(String(s).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2 || /^[0-9]+$/.test(w)));
+const GENERIC = new Set(['unit', 'chapter', 'lesson', 'homework', 'page', 'notes', 'due', 'the', 'and', 'for']);
+/** How much of a unit name's MEANINGFUL vocabulary a post mentions (title + description + attachment names).
+    Generic words like "unit" appear in every title, so they never count — only the distinguishing tokens do. */
+function score(unit, it) {
+  const u = [...toks(unit)].filter((w) => !GENERIC.has(w)); if (!u.length) return 0;
+  const hay = toks([it.title, it.text, ...(it.files || []).map((f) => f.title)].join(' '));
+  let hit = 0; for (const w of u) if (hay.has(w)) hit++;
+  return hit / u.length;
+}
+/** Everything the class posted about one unit — coursework, materials, announcements — best match first. */
+export function matchesFor(list, unit) {
+  return list.map((it) => ({ it, s: score(unit, it) })).filter((x) => x.s > 0.34).sort((a, b) => b.s - a.s).map((x) => x.it);
+}
+
 /** Last loaded list, instantly (dates revived). */
 export function cached() {
   try { return JSON.parse(localStorage.getItem('hw.gcCache') || '[]').map((i) => ({ ...i, due: i.due ? new Date(i.due) : null, updated: new Date(i.updated) })); } catch { return []; }
