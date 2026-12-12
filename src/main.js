@@ -70,7 +70,7 @@ function openHdStreams() {
         v.play().catch(() => {});
         eyes.push({ v, st });
       }
-      window.__hdDbg = () => ({ labels: devs.map((d) => d.label), picked: pick.map((d) => d.label), sizes: eyes.map((e) => e.v.videoWidth + 'x' + e.v.videoHeight), vids: eyes.map((e) => e.v), meshes: () => hd.eyes.map((e) => ({ vis: e.mesh.visible, layers: e.mesh.layers.mask, pos: e.mesh.position.toArray().map((n) => +n.toFixed(2)) })), st: () => ({ on: hd.on, poses: hd.poses.length, lp: !!lastPose, vpos: lastPose ? lastPose.transform.position.toArray().map((n) => +n.toFixed(2)) : null, vt: hd.eyes.map((e) => e.v.currentTime) }) });
+      window.__hdDbg = () => ({ labels: devs.map((d) => d.label), picked: pick.map((d) => d.label), sizes: eyes.map((e) => e.v.videoWidth + 'x' + e.v.videoHeight), vids: eyes.map((e) => e.v), meshes: () => hd.eyes.map((e) => ({ vis: e.mesh.visible, layers: e.mesh.layers.mask, pos: e.mesh.position.toArray().map((n) => +n.toFixed(2)) })), st: () => ({ on: hd.on, ticks: hd.ticks | 0, poses: hd.poses.length, lp: !!lastPose, vpos: lastPose ? [lastPose.transform.position.x, lastPose.transform.position.y, lastPose.transform.position.z].map((n) => +n.toFixed(2)) : null, vt: hd.eyes.map((e) => e.v.currentTime) }) });
       return eyes;
     } catch { return []; }
   })();
@@ -670,6 +670,7 @@ async function toggleHD(v = !hd.on) {
   hdBar.group.position.copy(dock.group.position); hdBar.group.quaternion.copy(dock.group.quaternion); hdBar.group.translateY(0.17);
 }
 function hdTick(now) {
+  hd.ticks = (hd.ticks | 0) + 1;
   if (!lastPose) return; const t = lastPose.transform;
   hd.poses.push({ now, p: new THREE.Vector3(t.position.x, t.position.y, t.position.z), q: new THREE.Quaternion(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w) });
   while (hd.poses.length > 90) hd.poses.shift();
@@ -1155,6 +1156,10 @@ const zip = new ZipGesture((muted) => {
 });
 window.__zip = zip; // test hook: synthetic swipes from CDP/emulator
 renderer.setAnimationLoop((t, frame) => {
+  // one bad frame must not kill the whole loop: a throw here stops rAF for good and freezes every panel
+  try { loopTick(t, frame); } catch (e) { window.__loopErr = String((e && e.stack) || e).slice(0, 500); }
+});
+function loopTick(t, frame) {
   { const xc = renderer.xr.getCamera(); if (xc.cameras?.length === 2) { xc.cameras[0].layers.enable(1); xc.cameras[1].layers.enable(2); } }
   hdTick(t);
   if (renderer.xr.isPresenting && frame) {
@@ -1186,7 +1191,7 @@ renderer.setAnimationLoop((t, frame) => {
   }
   if (renderer.xr.isPresenting) input.update(t);
   renderer.render(scene, camera);
-});
+}
 renderer.xr.addEventListener('sessionend', () => { laidOut = false; tracker?.stop(); if (S.live.on) toggleWatch(); AI.stopSpeaking(); document.body.classList.remove('in-xr'); refreshLobby(); });
 
 /* ---------------- lobby (2D page) ---------------- */
