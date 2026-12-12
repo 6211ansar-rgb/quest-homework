@@ -1,6 +1,7 @@
 private/
 pc-ai/token.txt
 pc-ai/certs/
+pc-ai/server.log
 test/shots/
 test/req*.json
 test/out.json

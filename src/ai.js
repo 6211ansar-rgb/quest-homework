@@ -11,7 +11,10 @@ export const MODELS = { vision: 'qwen/qwen3.8-27b', reason: 'openai/gpt-oss-120b
 // candidate 1. Candidate 2 is the Tailscale Funnel public https endpoint (server.mjs serves the
 // tailnet cert on loopback:443 and funnel dials it): wireless, no Tailscale app on the Quest, and it
 // carries the x-pc-token header the public side requires. Candidate 3 is the raw LAN IP (dead while
-// the router isolates clients; useful from the http emulator page). First one that answers wins.
+// three live paths, first one that answers wins: USB tunnel, Tailscale Funnel (public https, token),
+// LAN. (The old "router isolates clients" claim was retracted 2026-12-12 — LAN fetches 200 from the
+// https TWA page; the unreachable readings were the router-hang window.) Funnel edge can be cold-slow
+// from the headset, hence the 9 s probe window (measured: 5 s skipped a working funnel).
 const PC_CANDIDATES = ['http://127.0.0.1:8790', 'https://birbs-world.platypus-procyon.ts.net', 'http://192.168.50.131:8790'];
 const pcToken = () => localStorage.getItem('hw.pctoken') || '';
 const pcHeaders = () => (pcToken() ? { 'x-pc-token': pcToken() } : {});
@@ -20,7 +23,7 @@ const PC_BY_VALUE = { [MODELS.vision]: 'qwen2.5vl:7b', [MODELS.reason]: 'jarvis-
 export async function probePC() {
   pc.checked = Date.now();
   const tryUrl = async (u) => {
-    try { return (await fetch(u + '/health', { headers: pcHeaders(), signal: AbortSignal.timeout(5000) })).ok; } catch { return false; }
+    try { return (await fetch(u + '/health', { headers: pcHeaders(), signal: AbortSignal.timeout(9000) })).ok; } catch { return false; }
   };
   if (pc.url && await tryUrl(pc.url)) { pc.up = true; return true; }
   const pinned = localStorage.getItem('hw.pcUrl');

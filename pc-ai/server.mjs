@@ -5,13 +5,13 @@
 //   http  0.0.0.0:8790  trusted local path. The https TWA page blocks raw http://LAN-IP fetches as
 //                       mixed content but trusts http://127.0.0.1, so the Quest reaches this over the
 //                       USB tunnel: adb reverse tcp:8790 tcp:8790.
-//   https 127.0.0.1:443 public path via Tailscale Funnel. The node's tailnet cert (pc-ai/certs/,
-//                       issued with `tailscale cert birbs-world.platypus-procyon.ts.net`) makes
-//                       https://birbs-world.platypus-procyon.ts.net/ a trusted public https endpoint,
-//                       so the headset reaches the PC over plain Wi-Fi with no mixed content and no
-//                       Tailscale app or login on the Quest. Funnel dials the node's loopback:443.
+//   http  127.0.0.1:443 + ::1:443  public path via Tailscale Funnel. Funnel terminates TLS at
+//                       Tailscale's edge (node tailnet cert) and dials the node's loopback:443 over
+//                       PLAIN HTTP — a TLS listener there 502s the public path (measured 2026-12-12).
 //                       The public side requires the x-pc-token header (pc-ai/token.txt, gitignored);
-//                       the local/tunnel side is trusted without it.
+//                       the local/tunnel side is trusted without it. pc-ai/certs/ holds the tailscale-
+//                       issued LE cert (Chromium-trusted) — unused by funnel, kept for a future
+//                       tailnet-only https path.
 // Models the app uses: qwen2.5vl:7b (vision), jarvis-heavy (reasoning), qwen3:4b-instruct (fast).
 // Groq stays the fallback in src/ai.js when this server is unreachable OR says 503.
 //
@@ -26,6 +26,14 @@ import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+// Crash log: the server died overnight 2026-12-12 with zero trace (WMI launch = stdout lost, and the
+// HKCU Run key only fires at logon). Log fatals to pc-ai/server.log and STAY ALIVE — a degraded proxy
+// beats a dead one, and the app's 60 s re-probe + Groq fallback cover any window where it is down.
+const LOG = path.join(HERE, 'server.log');
+const slog = (...a) => { try { fs.appendFileSync(LOG, new Date().toISOString() + ' ' + a.map(String).join(' ') + '\n'); } catch {} };
+process.on('uncaughtException', (e) => slog('FATAL uncaughtException', (e && e.stack) || String(e)));
+process.on('unhandledRejection', (e) => slog('FATAL unhandledRejection', (e && e.stack) || String(e)));
+slog('server start pid=' + process.pid);
 const PORT = 8790;
 const PUB_PORT = 443; // what tailscale funnel dials on the node (plain http; TLS terminates at the edge)
 const TLS_DOMAIN = 'birbs-world.platypus-procyon.ts.net';
