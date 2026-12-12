@@ -985,6 +985,7 @@ const XAPI = {
   clearVisual, setVisual: (v) => { clearVisual(); visual = v; v.userData.t0 = performance.now(); visHolder.add(v); },
   keyVisible: () => keyPanel.visible, toggleKey: () => toggle(keyPanel), checkPanelShow: (v) => checkPanel.show(v),
   tracker: ensureTracker,
+  openQuiz: () => { if (!practicePanel.visible) side(practicePanel); if (!S.prac.quiz && !S.prac.busy) startQuiz(); },
   loadDriveImages: async (id) => { if (window.__fakeDrive) return Promise.all(window.__fakeDrive(id).map(loadImg)); // test hook (only when a test sets it)
     const { blob, mime } = await GC.fetchDriveFile(id); const urls = mime === 'application/pdf' ? await pdfToImages(blob) : mime.startsWith('image/') ? [await blobToDataUrl(blob)] : null; if (!urls) throw new Error(`Can't open ${mime} notes yet.`); return Promise.all(urls.map(loadImg)); },
   fingertip: () => { if (window.__tip) return window.__tip.clone(); /* test hook */ for (const h of [input.hands[1], input.hands[0]]) { const j = h.joints?.['index-finger-tip']; if (j && j.visible !== false) return j.getWorldPosition(new THREE.Vector3()); } return null; },

@@ -35,6 +35,7 @@ export function initCore(X) {
     click(1500);
     if (c.type === 'hd') return X.toggleHD?.();
     if (c.type === 'clear') return X.toggleClear?.();
+    if (c.type === 'quiz') return X.openQuiz?.(); // practice works without a session: the weak-spot list is its own thing
     if (K.phase === 'start' && (c.type === 'plan' || c.type === 'ask' || c.type === 'lesson')) return planFrom(c.text || c.type);
     if (K.phase === 'start' && c.type === 'yes' && K.plan) return begin();
     if (K.phase === 'start') return AI.speak('First tell me what homework you are doing, like: page 142, questions 5 to 12.'); // before the session starts only plan talk counts
@@ -49,6 +50,7 @@ export function initCore(X) {
       case 'paper': return startCalibration();
       case 'erase': paper.erase(); K.q.why = ''; return (questionPanel.dirty = true);
       case 'lesson': return startLesson();
+      case 'quiz': return X.openQuiz?.();
       case 'yes': case 'no': if (K.lesson?.waiting) return lessonAnswer(c.text || c.type); if (c.type === 'no' && S.ex) return X.openExplain(S.exResult, S.exItem, 'different'); return;
       case 'ask': if (K.lesson?.waiting) return; if (subject() !== 'math') return subjectHelp(c.text); return explainHerWay(c.text);
       case 'plan': return;
