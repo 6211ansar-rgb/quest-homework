@@ -31,6 +31,11 @@ const THEMES = {
     font: FONT, titleFont: FONTD, radius: 24, btn: 'holo',
     pal: { glass: 'rgba(10,16,24,0.5)', glassHi: 'rgba(120,225,255,0.10)', ink: '#070b12', paper: '#e8f4ff', text: '#eaf6ff', dim: '#93a9bd', teal: '#5ce1ff', coral: '#ff6b81', sage: '#7dffc4', amber: '#ffd479', cardFill: 'rgba(151,214,238,0.10)', cardInk: '#eaf6ff' },
   },
+  liquid: { // E — liquid glass pure (Ansar 2026-12-12 headset verdict: holo read as "not futuristic, no liquid glass"):
+    // heavy frost the room blurs through, one soft white rim, gel shadow, diagonal sheen, zero HUD instrumentation
+    font: FONT, titleFont: FONTD, radius: 40, btn: 'liquid',
+    pal: { glass: 'rgba(16,26,40,0.42)', glassHi: 'rgba(255,255,255,0.10)', ink: '#0a121c', paper: '#e8f4ff', text: '#f2f6fb', dim: '#9db1c5', teal: '#5ce1ff', coral: '#ff6b81', sage: '#7dffc4', amber: '#ffd479', cardFill: 'rgba(190,225,255,0.08)', cardInk: '#eaf6ff' },
+  },
 };
 export const THEME_STATE = { name: 'classic', ...THEMES.classic };
 export function applyTheme(name) {
@@ -42,9 +47,9 @@ export function applyTheme(name) {
 }
 export function setTheme(name) { applyTheme(name); localStorage.setItem('hw.theme', name); }
 // apply before any panel draws (ui.js is imported before main.js builds panels)
-// holo is the default design (Ansar 2026-12-11: "make it feel like THE FUTURE"); ?theme= still overrides.
+// liquid is the default design (Ansar 2026-12-12 headset: holo "is not futuristic... doesn't have liquid glass"); ?theme= still overrides.
 const _themeParam = new URLSearchParams(location.search).get('theme');
-applyTheme(_themeParam || localStorage.getItem('hw.theme') || 'holo');
+applyTheme(_themeParam || localStorage.getItem('hw.theme') || 'liquid');
 export const font = (px, w = 500) => `${w} ${px}px ${THEME_STATE.font}`;
 export const fontD = (px, w = 600) => `${w} ${px}px ${THEME_STATE.titleFont}`; // display type: titles, keys, micro-labels
 const PX_PER_M = 1600; // canvas pixels per metre: 0.64 m panel = 1024 px
@@ -113,6 +118,19 @@ export function para(ctx, text, x, y, maxW, px, color, lh = 1.32, weight = 500) 
   return y;
 }
 
+let _sheetTex = null;
+/** Shared additive gradient for the front glass sheet: a faint top-lit film over the content. */
+function sheetTex() {
+  if (_sheetTex) return _sheetTex;
+  const c = document.createElement('canvas'); c.width = 8; c.height = 256;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, 'rgba(255,255,255,0.10)'); g.addColorStop(0.35, 'rgba(255,255,255,0.02)'); g.addColorStop(0.7, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 8, 256);
+  _sheetTex = new THREE.CanvasTexture(c); _sheetTex.colorSpace = THREE.SRGBColorSpace;
+  return _sheetTex;
+}
+
 export class Panel {
   constructor({ w = 0.64, h = 0.42, title = '', render }) {
     this.wM = w; this.hM = h; this.title = title; this.render = render;
@@ -125,6 +143,14 @@ export class Panel {
       new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthWrite: false }));
     this.mesh.renderOrder = 2; this.mesh.userData.panel = this;
     this.group = new THREE.Group(); this.group.add(this.mesh);
+    // real 3D depth (Ansar 2026-12-12: "if I reach out, there's no depth to the menus"): a dark gel plate
+    // 5 cm behind and an additive glass sheet 2 cm in front, so stereo parallax reads as real thickness
+    this.back = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.05, h * 1.05),
+      new THREE.MeshBasicMaterial({ color: 0x04080e, transparent: true, opacity: 0.42, depthWrite: false }));
+    this.back.position.z = -0.05; this.back.renderOrder = 1; this.group.add(this.back);
+    this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ map: sheetTex(), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.sheet.position.z = 0.022; this.sheet.renderOrder = 3; this.group.add(this.sheet);
     this.regions = []; this.hover = null; this.pressed = null; this.visible = true; this.t0 = performance.now();
     this.dirty = true;
   }
@@ -132,6 +158,8 @@ export class Panel {
     if (Math.abs(hM - this.hM) < 0.005) return;
     this.hM = hM; this.canvas.height = Math.round(hM * PX_PER_M);
     this.mesh.geometry.dispose(); this.mesh.geometry = new THREE.PlaneGeometry(this.wM, hM);
+    this.back.geometry.dispose(); this.back.geometry = new THREE.PlaneGeometry(this.wM * 1.05, hM * 1.05);
+    this.sheet.geometry.dispose(); this.sheet.geometry = new THREE.PlaneGeometry(this.wM, hM);
     this.tex.dispose(); this.tex = new THREE.CanvasTexture(this.canvas); this.tex.colorSpace = THREE.SRGBColorSpace;
     this.mesh.material.map = this.tex; this.dirty = true;
   }
@@ -202,6 +230,18 @@ export class Panel {
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(icon, cx + cs / 2, cy + cs / 2 + 1);
         ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       }
+    } else if (style === 'liquid') { // E: gel key — frosted body, top bevel light, bottom shade, one soft white rim
+      const r = Math.min(h / 2, h * 0.36);
+      if (!disabled && (hov || prs)) { ctx.shadowColor = accent || 'rgba(255,255,255,0.5)'; ctx.shadowBlur = prs ? 8 : 20; }
+      const g = ctx.createLinearGradient(0, y + sink, 0, y + h);
+      if (accent) { g.addColorStop(0, hov ? '#9df2ff' : C.teal); g.addColorStop(1, hov ? C.teal : '#1a93ad'); }
+      else { g.addColorStop(0, hov ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.11)'); g.addColorStop(1, hov ? 'rgba(150,205,245,0.18)' : 'rgba(95,145,195,0.10)'); }
+      rrect(ctx, x, y + sink, w, h - sink, r); ctx.fillStyle = disabled ? 'rgba(255,255,255,0.05)' : g; ctx.fill(); ctx.shadowBlur = 0;
+      if (!prs && !disabled) { rrect(ctx, x + 2, y + sink + 2, w - 4, (h - sink) * 0.42, r); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill(); }
+      rrect(ctx, x + 2, y + h - 6 + sink, w - 4, 4, 2); ctx.fillStyle = 'rgba(0,0,0,0.30)'; ctx.fill();
+      rrect(ctx, x, y + sink, w, h - sink, r);
+      ctx.strokeStyle = disabled ? 'rgba(255,255,255,0.12)' : accent || (hov ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.28)');
+      ctx.lineWidth = hov ? 2 : 1.5; ctx.stroke();
     } else { // classic pill (default, unchanged)
       const fill = disabled ? 'rgba(255,255,255,0.05)' : kind === 'primary' ? C.teal : kind === 'danger' ? C.coral : 'rgba(255,255,255,0.10)';
       if (!disabled && hov) { ctx.shadowColor = kind === 'primary' ? C.teal : 'rgba(255,255,255,0.5)'; ctx.shadowBlur = 24; }
@@ -229,7 +269,27 @@ export class Panel {
     ctx.clearRect(0, 0, W, H);
     const R = th.radius;
     // body
-    if (th.name === 'holo') { // D: instrument glass — smoked frosted body with real depth, lit from behind
+    if (th.name === 'liquid') { // E: liquid glass pure — heavy frost, gel shadow, one soft rim, zero HUD
+      ctx.save(); // gel shadow: a soft black blob the panel casts into the room
+      rrect(ctx, 10, 14, W - 20, H - 20, R);
+      ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 60; ctx.shadowOffsetY = 12;
+      ctx.fillStyle = 'rgba(6,12,20,0.42)'; ctx.fill();
+      ctx.restore();
+      const bg = ctx.createLinearGradient(0, 6, 0, H - 6);
+      bg.addColorStop(0, 'rgba(30,42,58,0.55)'); bg.addColorStop(0.5, 'rgba(18,28,42,0.50)'); bg.addColorStop(1, 'rgba(12,20,32,0.62)');
+      rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = bg; ctx.fill();
+      const st = ctx.createLinearGradient(0, 6, W * 0.7, H * 0.5); // diagonal sheen
+      st.addColorStop(0, 'rgba(255,255,255,0.16)'); st.addColorStop(0.35, 'rgba(255,255,255,0.05)'); st.addColorStop(0.6, 'rgba(255,255,255,0)');
+      rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = st; ctx.fill();
+      const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.12)');
+      rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = vg; ctx.fill();
+      ctx.save(); // one soft white rim + inner fringe + top lip: the whole material language
+      rrect(ctx, 6.5, 6.5, W - 13, H - 13, R); ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1.6; ctx.stroke();
+      rrect(ctx, 9.5, 9.5, W - 19, H - 19, Math.max(2, R - 3)); ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.20)'; ctx.beginPath(); ctx.moveTo(6 + R, 7.5); ctx.lineTo(W - 6 - R, 7.5); ctx.stroke();
+      ctx.restore();
+    } else if (th.name === 'holo') { // D: instrument glass — smoked frosted body with real depth, lit from behind
       ctx.save(); // back glow: the panel floats above the room instead of sitting on it
       rrect(ctx, 10, 12, W - 20, H - 20, R);
       ctx.shadowColor = 'rgba(70,190,235,0.35)'; ctx.shadowBlur = 46; ctx.shadowOffsetY = 10;
@@ -318,7 +378,7 @@ export class Panel {
     const gw = W * 0.34, gx = (W - gw) / 2, grabHot = this.hover === '__grab' || this.dragging;
     rrect(ctx, gx, 18, gw, th.name === 'holo' ? 6 : 12, th.name === 'hud' ? 2 : 6);
     if (th.name === 'holo') { ctx.save(); if (grabHot) { ctx.shadowColor = C.teal; ctx.shadowBlur = 12; } ctx.fillStyle = grabHot ? C.teal : 'rgba(120,225,255,0.45)'; ctx.fill(); ctx.restore(); }
-    else { ctx.fillStyle = grabHot ? C.teal : (th.name === 'notes' ? 'rgba(240,231,214,0.30)' : 'rgba(255,255,255,0.32)'); ctx.fill(); }
+    else { ctx.fillStyle = grabHot ? C.teal : (th.name === 'notes' ? 'rgba(240,231,214,0.30)' : th.name === 'liquid' ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.32)'); ctx.fill(); }
     this.region('__grab', gx - 40, 0, gw + 80, 52, null, { grab: true });
     if (this.accent) { // content-shaped header: the panel carries its own subject's colour, not a generic tint
       const ab = ctx.createLinearGradient(0, 6, 0, 110);
@@ -351,6 +411,10 @@ export class Panel {
         ctx.stroke();
         ctx.save(); ctx.fillStyle = C.teal; ctx.shadowColor = C.teal; ctx.shadowBlur = 8;
         ctx.beginPath(); ctx.arc(tx + rw - 4, 86, 3.4, 0, 7); ctx.fill(); ctx.restore();
+      } else if (th.name === 'liquid') {
+        ctx.font = fontD(29, 600); ctx.fillStyle = 'rgba(242,248,255,0.95)';
+        ctx.save(); ctx.shadowColor = 'rgba(255,255,255,0.30)'; ctx.shadowBlur = 10;
+        ctx.fillText(this.title.toUpperCase(), tx, 46); ctx.restore();
       } else {
         ctx.font = `600 30px ${th.titleFont}`; ctx.fillStyle = th.name === 'notes' ? C.amber : C.dim;
         ctx.fillText(th.name === 'hud' ? '[ ' + this.title.toUpperCase() + ' ]' : this.title.toUpperCase(), tx, 46);
@@ -395,6 +459,8 @@ export class Panel {
   tick(now) {
     const k = Math.min(1, (now - this.t0) / 220), e = 1 - Math.pow(1 - k, 3);
     this.mesh.scale.setScalar(0.96 + 0.04 * e); this.mesh.material.opacity = e;
+    this.back.scale.setScalar(0.96 + 0.04 * e); this.back.material.opacity = 0.42 * e;
+    this.sheet.scale.setScalar(0.96 + 0.04 * e);
     if (this.sh?.visible) this.sh.material.uniforms.t.value = now / 1000;
     // redraw at most ~45 times a second per panel; animations never cost a full canvas upload every frame
     if (this.dirty && now - (this.lastDraw || 0) > (this.minGap ?? 22)) { this.lastDraw = now; this.redraw(); }
@@ -409,27 +475,28 @@ export class Input {
     this.ctrls = [0, 1].map((i) => renderer.xr.getController(i));
     this.state = [{}, {}];
     this.ray = new THREE.Raycaster();
-    const tipGeo = new THREE.SphereGeometry(0.006, 16, 12);
-    this.vis = [0, 1].map((i) => {
+    // cursor: a ring anchored ON the touched surface + a tether from the fingertip, or a free ring around the
+    // finger when nothing is touched. The old floating joint-dot cloud read as "a circle poorly tracking my
+    // finger" (Ansar 2026-12-12), so it is gone: the fingertip you see in passthrough IS the cursor.
+    this.vis = [0, 1].map(() => {
       const g = new THREE.Group();
-      const tip = new THREE.Mesh(tipGeo, new THREE.MeshBasicMaterial({ color: C.teal, transparent: true, opacity: 0.9 }));
+      const anchor = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.010, 0.0135, 40), new THREE.MeshBasicMaterial({ color: C.teal, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide }));
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0035, 20), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide }));
+      ring.renderOrder = 12; dot.renderOrder = 12; anchor.add(ring, dot);
+      const free = new THREE.Mesh(new THREE.RingGeometry(0.008, 0.011, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthTest: false, side: THREE.DoubleSide }));
+      free.renderOrder = 12;
       const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]),
-        new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
-      const dot = new THREE.Mesh(new THREE.RingGeometry(0.006, 0.010, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false }));
-      dot.renderOrder = 10; line.frustumCulled = false;
-      g.add(tip, line, dot); scene.add(g); return { g, tip, line, dot };
-    });
-    // joint dots so he can see tracking quality
-    this.jointDots = [0, 1].map(() => {
-      const m = new THREE.InstancedMesh(new THREE.SphereGeometry(0.0035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 }), 25);
-      m.frustumCulled = false; scene.add(m); return m;
+        new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4 }));
+      line.frustumCulled = false; line.renderOrder = 11;
+      g.add(anchor, free, line); scene.add(g);
+      return { g, anchor, ring, dot, free, line };
     });
     this.ctrls.forEach((c, i) => {
       scene.add(c);
       c.addEventListener('selectstart', () => { this.state[i].ctrlPinch = true; });
       c.addEventListener('selectend', () => { this.state[i].ctrlPinch = false; });
     });
-    this.tmp = new THREE.Matrix4();
   }
 
   joint(hand, name) { const j = hand.joints?.[name]; return j && j.visible !== false && j.position ? j : null; }
@@ -460,21 +527,25 @@ export class Input {
   update(now) {
     const vis = this.panels.filter((p) => p.visible);
     const meshes = vis.map((p) => p.mesh);
+    const camQ = this.camera.getWorldQuaternion(new THREE.Quaternion());
     for (let i = 0; i < 2; i++) {
       const s = this.state[i], v = this.vis[i], src = this.sample(i);
-      this.drawJoints(i);
       if (!src) { v.g.visible = false; this.release(i); continue; }
       v.g.visible = true;
-      let target = null; // {panel, region, cx, cy, mode}
-      // 1) poke: fingertip near a panel face
+      let target = null; // {panel, region, c, mode}
+      // 1) direct touch: fingertip inside a generous slab in front of a panel face. Quest fingertip jitter is
+      //    ±1 cm, so the old 6 mm press test missed constantly — Ansar 2026-12-12: "can't interact with the menu
+      //    with my hand". Hover slab is 20 cm deep; a press needs two consecutive frames inside 5 cm.
       if (src.poke) {
-        v.tip.position.copy(src.poke); v.tip.visible = true;
         for (const p of vis) {
           const c = p.toCanvas(src.poke);
-          if (c.z > -0.02 && c.z < 0.05) { const r = p.hit(c.x, c.y); if (r) { target = { p, r, c, mode: 'poke' }; break; } }
+          if (c.z > -0.045 && c.z < 0.16 && c.x > -40 && c.y > -40 && c.x < p.W + 40 && c.y < p.H + 40) {
+            target = { p, r: p.hit(Math.min(Math.max(c.x, 0), p.W), Math.min(Math.max(c.y, 0), p.H)) || { id: '__body' }, c, mode: 'poke' };
+            break;
+          }
         }
-      } else v.tip.visible = false;
-      // 2) ray (only when not poking something)
+      }
+      // 2) ray (only when not touching something)
       let hitPoint = null;
       if (!target && src.ray && !s.drag) {
         this.ray.set(src.ray.o, src.ray.d);
@@ -484,22 +555,24 @@ export class Input {
           if (r) { target = { p, r, c, mode: 'ray' }; hitPoint = h.point; }
         }
       }
-      // ray visuals
-      const showRay = src.ray && !s.drag && (!target || target.mode === 'ray');
-      v.line.visible = showRay && !!hitPoint; v.dot.visible = !!hitPoint;
-      if (showRay && hitPoint) {
-        v.line.geometry.setFromPoints([src.ray.o, hitPoint]);
-        v.dot.position.copy(hitPoint); v.dot.quaternion.copy(target.p.mesh.getWorldQuaternion(new THREE.Quaternion()));
-        v.dot.scale.setScalar(src.pinch ? 0.7 : 1);
-      }
-      // dragging a panel by its grab bar
+      // dragging a panel: pinch+ray moves it at live ray distance (arm out = away, arm in = close: real depth),
+      // or a pinched finger on the body carries it (direct grab — "I can't just reach out and grab them")
       if (s.drag) {
-        if (!src.pinch) { this.release(i); continue; }
-        const p = s.drag.panel, goal = src.pinchPt.clone().add(s.drag.offset);
-        if (s.drag.mode === 'ray') { // move along the ray at the grab distance
-          goal.copy(src.ray.o).addScaledVector(src.ray.d, s.drag.dist).add(s.drag.offset);
+        const p = s.drag.panel;
+        if (s.drag.mode === 'poke') {
+          if (!src.pinch || !src.poke) { this.release(i); continue; }
+          const c = p.toCanvas(src.poke);
+          if (c.z > 0.3 || c.z < -0.12) { this.release(i); continue; } // finger left the carry volume
+          p.group.position.copy(s.drag.p0).add(src.pinchPt.clone().sub(s.drag.start));
+        } else {
+          if (!src.pinch) { this.release(i); continue; }
+          this.ray.set(src.ray.o, src.ray.d);
+          const n = this.camera.getWorldDirection(new THREE.Vector3()).negate();
+          const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(n, p.group.position);
+          const hit = this.ray.ray.intersectPlane(pl, new THREE.Vector3());
+          if (hit) s.drag.dist = THREE.MathUtils.clamp(hit.distanceTo(src.ray.o), 0.35, 1.6);
+          p.group.position.lerp(src.ray.o.clone().addScaledVector(src.ray.d, s.drag.dist).add(s.drag.offset), 0.6);
         }
-        p.group.position.lerp(goal, 0.6);
         const head = new THREE.Vector3(); this.camera.getWorldPosition(head);
         p.group.lookAt(head.x, p.group.position.y, head.z);
         p.group.rotateX(-Math.atan2(head.y - p.group.position.y, Math.hypot(head.x - p.group.position.x, head.z - p.group.position.z)) * 0.6);
@@ -508,22 +581,46 @@ export class Input {
       // turning / resizing a 3D model (pinch on it; pinch with both hands to resize)
       if (s.rot) { if (!src.pinch) { s.rot = null; s.down = false; continue; } this.rotateGrab(i, src); continue; }
       if (!target && src.pinch && !s.down) { const gr = this.pickGrabbable(i, src); if (gr) { s.down = true; s.rot = gr; click(700); continue; } }
+      // cursor visuals: anchor ring on the touched surface + tether from the finger; free ring around the finger
+      v.anchor.visible = false; v.free.visible = false; v.line.visible = false;
+      if (target && target.mode === 'poke') {
+        const p = target.p, lx = (target.c.x / p.W - 0.5) * p.wM, ly = (0.5 - target.c.y / p.H) * p.hM;
+        v.anchor.visible = true;
+        v.anchor.position.copy(p.mesh.localToWorld(new THREE.Vector3(lx, ly, 0.006)));
+        v.anchor.quaternion.copy(p.mesh.getWorldQuaternion(new THREE.Quaternion()));
+        const hot = target.r.id !== '__body';
+        v.anchor.scale.setScalar(src.pinch ? 0.72 : hot ? 1.15 : 0.9);
+        v.ring.material.color.set(hot ? C.teal : 0xffffff); v.ring.material.opacity = hot ? 0.95 : 0.4;
+        v.line.visible = true; v.line.geometry.setFromPoints([src.poke, v.anchor.position]);
+      } else if (hitPoint && target) {
+        v.line.visible = true; v.line.geometry.setFromPoints([src.ray.o, hitPoint]);
+        v.anchor.visible = true;
+        v.anchor.position.copy(hitPoint); v.anchor.quaternion.copy(target.p.mesh.getWorldQuaternion(new THREE.Quaternion()));
+        v.anchor.scale.setScalar(src.pinch ? 0.72 : 1);
+        v.ring.material.color.set(target.r.id === '__body' ? 0xffffff : C.teal); v.ring.material.opacity = 0.8;
+      } else if (src.poke) {
+        v.free.visible = true; v.free.position.copy(src.poke); v.free.quaternion.copy(camQ);
+        v.free.scale.setScalar(src.pinch ? 0.7 : 1);
+      }
       // hover
       const id = target ? target.r.id : null;
       if (s.hoverPanel && (s.hoverPanel !== target?.p || s.hoverId !== id)) { s.hoverPanel.hover = null; s.hoverPanel.dirty = true; }
       if (target) { if (target.p.hover !== id) { target.p.hover = id; target.p.dirty = true; } }
       s.hoverPanel = target?.p; s.hoverId = id;
-      // press logic
-      const pressing = target && (target.mode === 'poke' ? target.c.z < 0.006 : src.pinch);
-      if (pressing && !s.down) {
+      // press logic: poke = direct touch (two-frame debounce), ray = pinch; body in either mode = pinch-grab
+      const pressing = target && (target.mode === 'poke' ? target.c.z < 0.05 : src.pinch);
+      if (target && target.mode === 'poke') s.pokeN = pressing ? (s.pokeN || 0) + 1 : 0; else s.pokeN = 0;
+      const fire = target && (target.r.id === '__body' ? src.pinch : target.mode === 'poke' ? (s.pokeN || 0) >= 2 : true);
+      if (fire && pressing && !s.down) {
         s.down = true;
-        if (target.r.grab) {
-          const p = target.p, start = target.mode === 'poke' ? src.pinchPt : hitPoint;
-          if (target.mode === 'ray' || src.pinch) {
-            s.drag = { panel: p, mode: target.mode, offset: p.group.position.clone().sub(start), dist: start.distanceTo(src.ray.o) };
-            if (target.mode === 'ray') s.drag.offset = p.group.position.clone().sub(hitPoint);
-            p.dragging = true; p.dirty = true; click(900);
+        if (target.r.grab || target.r.id === '__body') {
+          const p = target.p;
+          if (target.mode === 'poke') {
+            s.drag = { panel: p, mode: 'poke', start: src.pinchPt.clone(), p0: p.group.position.clone() };
+          } else {
+            s.drag = { panel: p, mode: 'ray', offset: p.group.position.clone().sub(hitPoint), dist: hitPoint.distanceTo(src.ray.o) };
           }
+          p.dragging = true; p.dirty = true; click(900);
         } else if (target.r.onPress) {
           target.p.pressed = target.r.id; target.p.dirty = true; s.pressedPanel = target.p;
           click(); this.pulse(target.mode === 'poke' ? src.poke : hitPoint);
@@ -531,41 +628,9 @@ export class Input {
         }
       } else if (!pressing && s.down) {
         // release needs the finger to back off a bit (poke) or the pinch to open
-        if (!target || target.mode === 'ray' || target.c.z > 0.02) this.release(i);
+        if (!target || target.mode === 'ray' || (target.mode === 'poke' && target.c.z > 0.09)) this.release(i);
       }
     }
-  }
-
-  /** Head-gaze dwell select: look at a button and hold ~1 s; a ring fills and fires it.
-   *  Quest WebXR has no eye-tracking module, so "gaze" is the head direction; the ring makes the dwell visible. */
-  gaze(now, headPos, headDir, on = true) {
-    const g = (this.gazeState ||= { p: null, id: null, t0: 0 });
-    if (!this.gazeRing) {
-      const grp = new THREE.Group(); grp.visible = false; this.scene.add(grp);
-      const mk = (geo, col) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthTest: false, blending: THREE.AdditiveBlending })); m.renderOrder = 14; grp.add(m); return m; };
-      this.gazeRing = { g: grp, track: mk(new THREE.RingGeometry(0.016, 0.0175, 48), 0x5ce1ff), arc: mk(new THREE.RingGeometry(0.016, 0.021, 48, 1, Math.PI / 2, 0.0001), 0x9ff9ff) };
-    }
-    const R = this.gazeRing;
-    const fail = () => { if (g.p) { g.p.hover = null; g.p.dirty = true; } g.p = null; g.id = null; R.g.visible = false; };
-    if (!on) return fail();
-    this.ray.set(headPos, headDir);
-    const meshes = this.panels.filter((p) => p.visible).map((p) => p.mesh);
-    const h = this.ray.intersectObjects(meshes, false)[0];
-    if (!h || h.distance < 0.25) return fail();
-    const p = h.object.userData.panel, c = p.toCanvas(h.point), r = p.hit(c.x, c.y);
-    if (!r || !r.onPress || r.grab) return fail();
-    if (g.p !== p || g.id !== r.id) {
-      if (g.p) { g.p.hover = null; g.p.dirty = true; }
-      g.p = p; g.id = r.id; g.t0 = now; p.hover = r.id; p.dirty = true; click(600);
-    }
-    const k = Math.min(1, (now - g.t0) / 1000);
-    R.g.visible = true;
-    const lx = (c.x / p.W - 0.5) * p.wM, ly = (0.5 - c.y / p.H) * p.hM;
-    R.g.position.copy(p.mesh.localToWorld(new THREE.Vector3(lx, ly, 0.006)));
-    R.g.quaternion.copy(p.mesh.getWorldQuaternion(new THREE.Quaternion()));
-    R.track.material.opacity = 0.25; R.arc.material.opacity = 0.9;
-    R.arc.geometry.dispose(); R.arc.geometry = new THREE.RingGeometry(0.016, 0.021, 48, 1, Math.PI / 2, -Math.PI * 2 * Math.max(0.0001, k));
-    if (k >= 1) { fail(); click(); this.pulse(R.g.position.clone()); try { r.onPress(c); } catch (e) { console.error(e); } }
   }
 
   pickGrabbable(i, src) {
@@ -625,15 +690,5 @@ export class Input {
     const step = () => { const k = (performance.now() - t0) / 260; if (k >= 1) { this.scene.remove(m); return; }
       m.scale.setScalar(1 + k * 3); m.material.opacity = 1 - k; requestAnimationFrame(step); };
     step();
-  }
-
-  drawJoints(i) {
-    const hand = this.hands[i], m = this.jointDots[i];
-    let n = 0;
-    if (hand.joints) for (const k in hand.joints) {
-      const j = hand.joints[k]; if (!j.visible || n >= 25) continue;
-      this.tmp.copy(j.matrixWorld); m.setMatrixAt(n++, this.tmp);
-    }
-    m.count = n; m.instanceMatrix.needsUpdate = true;
   }
 }

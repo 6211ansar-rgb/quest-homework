@@ -25,7 +25,7 @@ const S = { // app state
   prac: { quiz: null, i: 0, busy: '', result: null, score: 0, showAns: false, err: '' },
   board: { on: false, k: 0, reveal: 1, playing: false, notes: {}, busy: '' },
   stats: { t0: 0, checks: 0, right: 0, wrong: 0, topics: {} }, pointAt: null, pageBoxes: [],
-  gaze: localStorage.getItem('hw.gaze') !== '0',
+  gaze: false, // eye-tracking scrapped 2026-12-12 ("it does not understand that") — kept as a dead flag so old localStorage is harmless
 };
 const mistakes = JSON.parse(localStorage.getItem('hw.mistakes') || '[]');
 function logMistake(m) {
@@ -117,12 +117,12 @@ const settingsPanel = mk({ w: 0.52, h: 0.38, minH: 0.34, title: 'Settings', rend
     () => { AI.setVoice(v); AI.speak('This is my voice now.'); dirtyAll(); }, { px: 24, kind: AI.getVoice() === v ? 'primary' : 'normal' }));
   y += 76 * 2 + 24;
   head('LOOK');
-  const tw = (maxW - 48) / 5;
-  ['holo', 'hud', 'aurora', 'notes', 'classic'].forEach((t, i) => p.button('t-' + t, x + i * (tw + 12), y, tw, 64, t[0].toUpperCase() + t.slice(1),
-    () => { setTheme(t); dirtyAll(); }, { px: 21, kind: THEME_STATE.name === t ? 'primary' : 'normal' }));
+  const tw = (maxW - 48) / 6;
+  ['liquid', 'holo', 'hud', 'aurora', 'notes', 'classic'].forEach((t, i) => p.button('t-' + t, x + i * (tw + 12), y, tw, 64, t[0].toUpperCase() + t.slice(1),
+    () => { setTheme(t); dirtyAll(); }, { px: 19, kind: THEME_STATE.name === t ? 'primary' : 'normal' }));
   y += 64 + 24;
   p.button('tts', x, y, maxW, 72, AI.getTts() ? 'Voice output: on' : 'Voice output: off', () => { AI.setTts(!AI.getTts()); dirtyAll(); }, { px: 24 });
-  p.button('gaze', x, y + 84, maxW, 72, S.gaze ? 'Gaze select: on — look + hold' : 'Gaze select: off', () => { S.gaze = !S.gaze; localStorage.setItem('hw.gaze', S.gaze ? '1' : '0'); dirtyAll(); }, { px: 24 });
+  p.button('pc', x, y + 84, maxW, 72, AI.pc.up ? 'PC AI: online — models run on your PC' : 'PC AI: offline — cloud fallback', () => { AI.probePC().then(() => dirtyAll()); }, { px: 24 });
 } });
 
 const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
@@ -648,7 +648,7 @@ function toggleClear(v = !clear.g.visible) {
 const hd = { on: false, delay: +(localStorage.getItem('hw.hdDelay') || 70), poses: [], eyes: [] };
 async function toggleHD(v = !hd.on) {
   hd.on = v; dock.dirty = true; localStorage.setItem('hw.hd', v ? '1' : '0');
-  if (!v) { hd.eyes.forEach((e) => { e.mesh.visible = false; }); hdBar.show(false); return; }
+  if (!v) { hd.eyes.forEach((e) => { e.mesh.visible = false; e.bmesh.visible = false; }); hdBar.show(false); return; }
   if (!hd.eyes.length) {
     const pre = await openHdStreams(); // launched at boot: no getUserMedia inside the session
     // ONLY the outward cameras: the launch camera exists to read pages, it is not a room view,
@@ -659,14 +659,26 @@ async function toggleHD(v = !hd.on) {
     for (let i = 0; i < srcs.length && (stereo || i === 0); i++) {
       const v = srcs[i];
       const tex = new THREE.VideoTexture(v); tex.colorSpace = THREE.SRGBColorSpace;
+      // sharp sampling: no mipmaps, linear filtering, max anisotropy — the old default trilinear+mips
+      // softened the 1280² feed into "extremely low quality" next to the system passthrough (Ansar 2026-12-12)
+      tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1;
       // a curved screen 1.3 m away covering the camera's ~ 90° view
       const geo = new THREE.SphereGeometry(1.3, 64, 48, Math.PI * 1.25, Math.PI * 0.5, Math.PI * 0.27, Math.PI * 0.46); geo.scale(-1, 1, 1);
       const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, depthWrite: false })); mesh.renderOrder = -1;
-      if (stereo) mesh.layers.set(i === 0 ? 1 : 2); // left camera -> left eye, right camera -> right eye
-      scene.add(mesh); hd.eyes.push({ mesh, v, tex, last: -1 });
+      // blur surround: the same feed at 96 px stretched over a 240°×83° shell behind the sharp patch, so the
+      // room fills the whole lens and the patch has no black edges — the old "little box in front of my eyes"
+      const bc = document.createElement('canvas'); bc.width = bc.height = 96;
+      const bctx = bc.getContext('2d');
+      const btex = new THREE.CanvasTexture(bc); btex.colorSpace = THREE.SRGBColorSpace; btex.minFilter = THREE.LinearFilter; btex.generateMipmaps = false;
+      const bgeo = new THREE.SphereGeometry(1.34, 48, 32, Math.PI * 1.15, Math.PI * 0.7, Math.PI * 0.18, Math.PI * 0.64); bgeo.scale(-1, 1, 1);
+      const bmesh = new THREE.Mesh(bgeo, new THREE.MeshBasicMaterial({ map: btex, side: THREE.DoubleSide, depthWrite: false, transparent: true, opacity: 0.92 }));
+      bmesh.renderOrder = -2; scene.add(bmesh);
+      if (stereo) { mesh.layers.set(i === 0 ? 1 : 2); bmesh.layers.set(i === 0 ? 1 : 2); } // left camera -> left eye, right camera -> right eye
+      scene.add(mesh); hd.eyes.push({ mesh, v, tex, last: -1, bc, bctx, btex, bmesh });
     }
   }
-  hd.eyes.forEach((e) => { e.mesh.visible = true; }); hdBar.show(true);
+  hd.eyes.forEach((e) => { e.mesh.visible = true; e.bmesh.visible = true; }); hdBar.show(true);
   hdBar.group.position.copy(dock.group.position); hdBar.group.quaternion.copy(dock.group.quaternion); hdBar.group.translateY(0.17);
 }
 function hdTick(now) {
@@ -679,6 +691,8 @@ function hdTick(now) {
     const ft = e.v.currentTime; if (ft === e.last) continue; e.last = ft; // only move when a new camera frame arrives
     const want = now - hd.delay; let best = hd.poses[0]; for (const x of hd.poses) if (Math.abs(x.now - want) < Math.abs(best.now - want)) best = x;
     e.mesh.position.copy(best.p); e.mesh.quaternion.copy(best.q);
+    e.bmesh.position.copy(best.p); e.bmesh.quaternion.copy(best.q);
+    if ((hd.ticks & 3) === 0) { e.bctx.drawImage(e.v, 0, 0, 96, 96); e.btex.needsUpdate = true; } // blur feed refresh ~18 Hz
   }
 }
 const hdBar = mk({ w: 0.5, h: 0.085, title: '', render(ctx, p) {
@@ -1180,10 +1194,6 @@ function loopTick(t, frame) {
       if (idx !== cur) { S.pointAt = idx >= 0 ? { i: idx, text: S.pageBoxes[idx].text } : null; dock.dirty = true; }
     } else if (S.pointAt) { S.pointAt = null; dock.dirty = true; } }
   pointHiTick();
-  if (renderer.xr.isPresenting && S.gaze && lastPose) {
-    const tp = lastPose.transform;
-    input.gaze(t, new THREE.Vector3(tp.position.x, tp.position.y, tp.position.z), new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(tp.orientation.x, tp.orientation.y, tp.orientation.z, tp.orientation.w)), true);
-  }
   core.tick(t);
   for (const p of panels) { p.tick(t); p.shimmer(p.visible ? p.shimmerRect : null); }
   // panels that measured their content grow or shrink (canvas px -> metres)
@@ -1217,9 +1227,12 @@ async function enterAR() {
   renderer.xr.setReferenceSpaceType('local-floor');
   try { await renderer.xr.setSession(session); } catch (e) { session.end().catch(() => {}); return say('Could not start the 3D view: ' + e.message); }
   document.body.classList.add('in-xr');
-  // the raw passthrough feed is the default room view now (the system composite looks like a security cam);
-  // "HD view" on the dock or voice switches back to the see-through composite
-  if (localStorage.getItem('hw.hd') !== '0') openHdStreams().then((e) => { if (e.length && !hd.on) toggleHD(true); });
+  window.__xrSession = session; // debug hook: environmentBlendMode says whether the system composites passthrough
+  // HD view is the room view ONLY when the system does not composite its own passthrough: if the session
+  // reports alpha-blend, the system view beats our camera patch (sharper, zero latency) so HD stays off
+  // unless he explicitly turned it on. 'opaque' = no passthrough at all, HD is the only room view.
+  const blend = session.environmentBlendMode, hdPref = localStorage.getItem('hw.hd');
+  if (hdPref === '1' || (hdPref === null && blend === 'opaque')) openHdStreams().then((e) => { if (e.length && !hd.on) toggleHD(true); });
   if (GC.getClientId() && !GC.signedIn() && localStorage.getItem('hw.gcOk')) { say('Signing in to Classroom…'); GC.signIn().catch(() => {}); } // only once it has worked before
   // camera after the room view: it can't start while the headset's loading screen is up
   cam.catch((e) => { window.__camErr = e.name + ': ' + e.message; AI.speak('I cannot use the camera yet. ' + e.message); });

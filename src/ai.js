@@ -1,6 +1,20 @@
-// AI calls go straight from the headset to Groq (CORS allowed). The key lives only in localStorage.
+// AI calls go straight from the headset. Preferred path: the homework PC runs the models locally
+// (Ollama) and serves them over LAN via pc-ai/server.mjs — Ansar 2026-12-12: "make an isolated section
+// inside the harness which is specifically for the MetaQuest AI... my PC AI would help me with the math
+// homework". Groq stays the automatic fallback when the PC is off or unreachable.
 const API = 'https://api.groq.com/openai/v1';
 export const MODELS = { vision: 'qwen/qwen3.8-27b', reason: 'openai/gpt-oss-120b', fast: 'openai/gpt-oss-20b', speech: 'whisper-large-v3-turbo' };
+
+/* ---------- PC AI (local, no quota, no daily limit) ---------- */
+export const pc = { up: false, url: localStorage.getItem('hw.pcUrl') || 'http://192.168.50.131:8790', checked: 0 };
+const PC_BY_VALUE = { [MODELS.vision]: 'qwen2.5vl:7b', [MODELS.reason]: 'jarvis-heavy', [MODELS.fast]: 'qwen3:4b-instruct' };
+export async function probePC() {
+  pc.checked = Date.now();
+  try { pc.up = (await fetch(pc.url + '/health', { signal: AbortSignal.timeout(1200) })).ok; }
+  catch { pc.up = false; }
+  return pc.up;
+}
+probePC(); setInterval(probePC, 60000); // re-check every minute: PC sleeps/wakes with his study sessions
 
 export const getKey = () => localStorage.getItem('hw.groq') || '';
 export const setKey = (k) => localStorage.setItem('hw.groq', k.trim());
@@ -45,10 +59,25 @@ async function post(url, body) {
   }
   // Measured 2026-12-11: the on-demand tier caps qwen vision at 1000 OUTPUT tokens/min, so any
   // vision call asking for 4000 is rejected before quota even matters. Clamp, and shrink images.
-  if (body.model === MODELS.vision && body.max_tokens > 950) body.max_tokens = 950;
+  // (The clamp is Groq-only; the local PC model has no such cap.)
+  let pcModel = pc.up ? PC_BY_VALUE[body.model] : null;
+  if (!pcModel && body.model === MODELS.vision && body.max_tokens > 950) body.max_tokens = 950;
   if (Array.isArray(body.messages)) for (const m of body.messages) if (Array.isArray(m.content)) for (const c of m.content) if (c.image_url) c.image_url.url = await shrinkImage(c.image_url.url);
+  let u = url, headers = { 'Content-Type': 'application/json' }, b = body;
+  if (pcModel) { u = pc.url + '/v1/chat/completions'; b = { ...body, model: pcModel }; }
+  else headers.Authorization = `Bearer ${getKey()}`;
   for (let i = 0; ; i++) {
-    const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${getKey()}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let r;
+    try { r = await fetch(u, { method: 'POST', headers, body: JSON.stringify(b) }); }
+    catch (e) {
+      // PC unreachable mid-session: drop to Groq for this call and stop trusting the PC until the next probe
+      if (pcModel && i === 0) {
+        pc.up = false; onBusy?.('PC AI unreachable — using the cloud AI instead');
+        u = url; b = body; pcModel = null; headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${getKey()}` };
+        continue;
+      }
+      throw e;
+    }
     if (r.ok) return r;
     if (r.status === 401) throw new Error('The AI key was refused. Pair again from the start page.');
     if (r.status === 429) {
