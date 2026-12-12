@@ -120,7 +120,8 @@ const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
   const K = S.core, vs = K ? { ready: 'Listening', hearing: 'Hearing you…', thinking: 'Got it…', muted: 'Voice muted', off: '' }[K.voiceState] : '';
   const heard = K?.heard && performance.now() - (K.heardAt || 0) < 6000 ? ` · "${K.heard}"` : S.pointAt ? ' · pointing at a line — say "explain this"' : ''; // what he said is shown either way: chatter is a conversation now
   const raw = K?.voiceErr ? '!' + K.voiceErr : S.status;
-  const st = raw.replace(/^!/, '') || (vs ? vs + heard : '') || (S.key.text ? `Key loaded: ${S.key.name || 'answer key'}` : 'No key yet: I\'ll solve the questions myself to mark them.');
+  const rawX = raw || (K?.explain?.active ? (K.explain.waiting ? `Explaining out loud — round ${Math.min(K.explain.round + 1, K.explain.max)} of ${K.explain.max} — say it aloud` : 'Judging your explanation…') : '');
+  const st = rawX.replace(/^!/, '') || (vs ? vs + heard : '') || (S.key.text ? `Key loaded: ${S.key.name || 'answer key'}` : 'No key yet: I\'ll solve the questions myself to mark them.');
   const last = AI.metrics[AI.metrics.length - 1];
   const sp = last ? `${last.name}: first word ${last.ttft} ms` : '';
   ctx.font = font(22, 600); const spW = sp ? ctx.measureText(sp).width : 0;
@@ -143,7 +144,7 @@ const reportPanel = mk({ w: 0.5, h: 0.3, minH: 0.26, title: 'Session report', re
   line(`Mistakes logged: ${mistakes.length} (${unfixed} still open)`);
   y = para(ctx, top.length ? `Next drill: say "quiz me" — I will drill ${top[0][0]} first` : 'Next: keep checking questions as you go', x, y, maxW, 27, C.text, 1.25, 600);
   p.button('rep-copy', x, y + 14, (W - 96) / 2, 80, 'Copy report', () => {
-    const md = [`Homework session ${new Date(st.t0 || Date.now()).toLocaleString()}`, `Time: ${mins} min`, `Checked ${st.checks}, correct ${st.right}, wrong ${st.wrong} (${acc}%)`, top.length ? 'Weak: ' + top.map(([k, n]) => k + ' x' + n).join(', ') : 'Weak: none'].join('\n');
+    const md = [`Homework session ${new Date(st.t0 || Date.now()).toLocaleString()}`, `Time: ${mins} min`, `Checked ${st.checks}, correct ${st.right}, wrong ${st.wrong} (${acc}%)`, top.length ? 'Weak: ' + top.map(([k, n]) => k + ' x' + n).join(', ') : 'Weak: none', ...(st.expl ? ['Explain-outs: ' + st.expl.solid + ' solid, ' + st.expl.hole + ' holes'] : [])].join('\n');
     navigator.clipboard?.writeText(md).then(() => say('Report copied.'), () => say('Could not copy.')); dirtyAll();
   }, { px: 24 });
   p.button('rep-close', x + (W - 96) / 2 + 16, y + 14, (W - 96) / 2, 80, 'Close', () => reportPanel.show(false), { px: 24 });

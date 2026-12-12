@@ -162,6 +162,23 @@ export async function checkReply(check, reply) {
   return json(out);
 }
 
+/** Explain-out-loud: judge her spoken explanation of one question; probe the hole or close it out. */
+export async function explainJudge({ question, method, log, said, round, max }) {
+  const out = await chat({
+    model: MODELS.reason, reasoning_effort: 'low', response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: 'You are a warm math tutor listening to a student EXPLAIN a problem out loud (her words, transcribed by speech-to-text, so expect small transcription noise). ' +
+        'Judge whether the explanation is correct AND complete: right method, right reasoning, no skipped justification. ' +
+        (method ? 'Her teacher\'s method, for reference: ' + method + '. ' : '') +
+        'If there is a hole, ask exactly ONE short probing follow-up question about that hole, in plain spoken language. ' +
+        'If it holds up, say specifically what was right and close it out warmly. ' +
+        'Return JSON {"verdict":"solid"|"hole","say":"what you say out loud, under 40 words, spoken language, no markdown","nextQ":"the follow-up question, empty string when solid"}' },
+      { role: 'user', content: JSON.stringify({ question, priorExplanation: log, currentExplanation: said, round, max }) },
+    ],
+  });
+  return json(out);
+}
+
 /** Speech to text for the hold-to-ask button. */
 export async function transcribe(blob) {
   const fd = new FormData();

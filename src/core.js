@@ -14,7 +14,7 @@ export function initCore(X) {
     phase: 'start', heard: '', heardCmd: false, voiceState: 'off', plan: null, planBusy: '', planText: '',
     notes: { pages: [], page: 0, method: null, label: '', busy: '', err: '', fallback: '' },
     q: { n: null, override: null, busy: '', text: '', why: '', err: '', pending: null, crop: null },
-    lesson: null, sub: { busy: '', out: '' },
+    lesson: null, sub: { busy: '', out: '' }, explain: null,
   };
   const subject = () => K.plan?.subject || 'math';
   const range = () => (K.plan?.questions || []).map(Number).filter((n) => !isNaN(n));
@@ -26,6 +26,7 @@ export function initCore(X) {
       K.heard = err ? '' : t; K.heardCmd = !!cmd; K.heardAt = performance.now(); X.dock.dirty = true; startPanel.dirty = true;
       // a question is waiting for his answer: whatever he says is the answer (not a command)
       if (!err && t && K.lesson?.waiting && (!cmd || cmd.type === 'plan' || cmd.type === 'ask')) { K.heardCmd = true; lessonAnswer(t); }
+      else if (!err && t && K.explain?.waiting && (!cmd || (!cmd.stop && cmd.type !== 'hd' && cmd.type !== 'clear'))) { K.heardCmd = true; K.explain.lastSpoken = t; explainAnswer(t); } // explain-out-loud: while it waits, her words ARE the answer
       else if (!err && t && !cmd && K.phase === 'start') { K.heardCmd = true; talkTo(t); } // unrecognised words at the start are a conversation, not a failed plan
     },
     onCommand: (cmd) => command(cmd),
@@ -37,6 +38,7 @@ export function initCore(X) {
     if (c.type === 'clear') return X.toggleClear?.();
     if (c.type === 'quiz') return X.openQuiz?.(); // practice works without a session: the weak-spot list is its own thing
     if (c.type === 'report') return X.openReport?.(); // the session report works any time, even mid-plan
+    if (c.type === 'explain') return c.stop ? stopExplain() : startExplain(); // explain-out-loud works any time too
     if (K.phase === 'start' && (c.type === 'plan' || c.type === 'ask' || c.type === 'lesson')) return planFrom(c.text || c.type);
     if (K.phase === 'start' && c.type === 'yes' && K.plan) return begin();
     if (K.phase === 'start') return AI.speak('First tell me what homework you are doing, like: page 142, questions 5 to 12.'); // before the session starts only plan talk counts
@@ -63,11 +65,32 @@ export function initCore(X) {
   const actCmd = (a) => { const q = /^question:(\d+)$/.exec(a); return q ? { type: 'question', n: q[1] } : { type: a, text: '' }; };
   const chatCtx = () => ({ phase: K.phase, subject: subject(), task: K.assign?.title || K.plan?.summary || null, book: K.plan?.book ?? K.bookTold ?? null, page: K.plan?.page ?? null, questions: range(), current: K.q.n || null, lessonWaiting: !!K.lesson?.waiting, asked: !!K.greeted });
   async function talkTo(t) {
+    if (K.explain?.lastSpoken === t) return; // the explain loop already consumed this utterance
     if (K.lesson?.waiting) return lessonAnswer(t);
     if (/book|worksheet|on screen|online|pdf|textbook/i.test(t)) K.bookTold = t.slice(0, 80); // he answered the book question
     K.heardCmd = true; X.dock.dirty = true;
     try { const r = await AI.talk(chatCtx(), t); console.info('[talk]', JSON.stringify(r)); if (r.say) AI.speak(r.say); if (r.act && K.phase !== 'start') command(actCmd(r.act)); } // at the start the words alone carry the conversation
     catch (e) { K.voiceErr = e.message; X.dock.dirty = true; }
+  }
+
+  /* ---------------- explain-out-loud: she explains a problem aloud, the AI probes until it holds ---------------- */
+  function startExplain() {
+    const topic = K.q.text || K.assign?.title || 'the question you are on';
+    K.explain = { active: true, waiting: true, round: 0, max: 4, topic, log: [], lastSpoken: '' };
+    X.dock.dirty = true; dirtyAll();
+    AI.speak(`Okay — explain ${topic} to me out loud, in your own words. Go.`);
+  }
+  function stopExplain() { if (!K.explain) return; K.explain = null; X.dock.dirty = true; dirtyAll(); AI.speak('Explanation stopped. Back to work.'); }
+  async function explainAnswer(said) {
+    const E = K.explain; if (!E?.waiting) return;
+    E.waiting = false; E.round++; E.log.push(said); X.dock.dirty = true;
+    const j = await AI.explainJudge({ question: E.topic, method: K.notes?.method || '', log: E.log.slice(0, -1), said, round: E.round, max: E.max })
+      .catch(() => ({ verdict: 'hole', say: 'The AI dropped out for a second — say that again?', nextQ: '' }));
+    S.stats.expl = S.stats.expl || { solid: 0, hole: 0 };
+    if (j.verdict === 'solid') { S.stats.expl.solid++; K.explain = null; }
+    else { S.stats.expl.hole++; if (E.round >= E.max) K.explain = null; else E.waiting = true; }
+    X.dock.dirty = true; dirtyAll();
+    AI.speak(j.say || 'Hmm — say that again?');
   }
 
   /* ---------------- panels ---------------- */
@@ -423,5 +446,6 @@ export function initCore(X) {
     voice, book, paper, layoutCore, tick, command, startSession() { K.phase = 'start'; startPanel.show(true); X.checkPanelShow(false); voice.start(X.micStream?.() || null).then(() => { K.greeted = true; if (!voice.muted) AI.speak('Hey — ready to do some homework? Tell me what you are working on.'); }).catch((e) => { K.voiceState = 'off'; K.heard = ''; K.voiceErr = e.name === 'NotAllowedError' ? 'Mic blocked. Close the app and reopen it.' : 'Mic: ' + (e.message || e.name || 'error'); }); dirtyAll(); },
     panels: { startPanel, notesPanel, assignPanel, questionPanel, lessonPanel, subjectPanel },
     nextStep, startLesson, planFrom, begin, refreshQuestion, explainHerWay, subjectHelp, startCalibration,
+    startExplain, stopExplain, explainAnswer,
   };
 }
