@@ -63,7 +63,7 @@ function openHdStreams() {
         v.play().catch(() => {});
         eyes.push({ v, st });
       }
-      window.__hdDbg = () => ({ labels: devs.map((d) => d.label), picked: pick.map((d) => d.label), sizes: eyes.map((e) => e.v.videoWidth + 'x' + e.v.videoHeight) });
+      window.__hdDbg = () => ({ labels: devs.map((d) => d.label), picked: pick.map((d) => d.label), sizes: eyes.map((e) => e.v.videoWidth + 'x' + e.v.videoHeight), vids: eyes.map((e) => e.v), meshes: () => hd.eyes.map((e) => ({ vis: e.mesh.visible, layers: e.mesh.layers.mask, pos: e.mesh.position.toArray().map((n) => +n.toFixed(2)) })) });
       return eyes;
     } catch { return []; }
   })();
@@ -635,7 +635,7 @@ function toggleClear(v = !clear.g.visible) {
   }
 }
 
-/* ---------- HD view: the cameras' own sharp picture fills your sight, one camera per eye ----------
+/* ---------- HD view: the outward cameras' own sharp picture fills your sight (mono by default; stereo behind hw.hdStereo) ----------
    Each frame is placed in the room where the head was when the frame was captured (pose history), so turning
    your head never drags the picture along. hd.delay is the camera latency (tunable while wearing it). */
 const hd = { on: false, delay: +(localStorage.getItem('hw.hdDelay') || 70), poses: [], eyes: [] };
@@ -644,19 +644,20 @@ async function toggleHD(v = !hd.on) {
   if (!v) { hd.eyes.forEach((e) => { e.mesh.visible = false; }); hdBar.show(false); return; }
   if (!hd.eyes.length) {
     const pre = await openHdStreams(); // launched at boot: no getUserMedia inside the session
-    const srcs = [];
-    if (stream) srcs.push(video); // the launch camera (the one he picked for reading pages) goes first
-    for (const e of pre) if (!srcs.includes(e.v)) srcs.push(e.v);
-    for (let i = 0; i < srcs.length; i++) {
+    // ONLY the outward cameras: the launch camera exists to read pages, it is not a room view,
+    // and feeding it to an eye made one side stare through the wrong lens.
+    const srcs = pre.slice(0, 2).map((e) => e.v);
+    // Stereo needs a verified left/right order, so it stays behind a flag until his eyes confirm it.
+    const stereo = localStorage.getItem('hw.hdStereo') === '1' && srcs.length > 1;
+    for (let i = 0; i < srcs.length && (stereo || i === 0); i++) {
       const v = srcs[i];
       const tex = new THREE.VideoTexture(v); tex.colorSpace = THREE.SRGBColorSpace;
       // a curved screen 1.3 m away covering the camera's ~ 90° view
       const geo = new THREE.SphereGeometry(1.3, 64, 48, Math.PI * 1.25, Math.PI * 0.5, Math.PI * 0.27, Math.PI * 0.46); geo.scale(-1, 1, 1);
       const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, depthWrite: false })); mesh.renderOrder = -1;
-      if (srcs.length > 1) { mesh.layers.set(i === 0 ? 1 : 2); } // left camera -> left eye, right camera -> right eye
+      if (stereo) mesh.layers.set(i === 0 ? 1 : 2); // left camera -> left eye, right camera -> right eye
       scene.add(mesh); hd.eyes.push({ mesh, v, tex, last: -1 });
     }
-    if (hd.eyes.length === 1) hd.eyes[0].mesh.layers.set(0);
   }
   hd.eyes.forEach((e) => { e.mesh.visible = true; }); hdBar.show(true);
   hdBar.group.position.copy(dock.group.position); hdBar.group.quaternion.copy(dock.group.quaternion); hdBar.group.translateY(0.17);
