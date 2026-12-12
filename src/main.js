@@ -57,7 +57,14 @@ function openHdStreams() {
       const pick = (out.length >= 2 ? out : devs).slice(0, 2);
       const eyes = [];
       for (const d of pick) {
-        const st = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: { ideal: 1728 }, height: { ideal: 1728 } }, audio: false }).catch(() => null);
+        // getUserMedia can PEND (not reject) while a previous session still holds the camera
+        // (reload mid-session, fast relaunch) — race a timeout and retry so HD self-heals.
+        const grab = () => Promise.race([
+          navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: { ideal: 1728 }, height: { ideal: 1728 } }, audio: false }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('cam-timeout')), 6000)),
+        ]).catch(() => null);
+        let st = await grab();
+        for (let a = 0; !st && a < 2; a++) { await new Promise((r) => setTimeout(r, 2500)); st = await grab(); }
         if (!st) continue;
         const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, srcObject: st });
         v.play().catch(() => {});
