@@ -63,7 +63,7 @@ function openHdStreams() {
         v.play().catch(() => {});
         eyes.push({ v, st });
       }
-      window.__hdDbg = () => ({ labels: devs.map((d) => d.label), picked: pick.map((d) => d.label), sizes: eyes.map((e) => e.v.videoWidth + 'x' + e.v.videoHeight), vids: eyes.map((e) => e.v), meshes: () => hd.eyes.map((e) => ({ vis: e.mesh.visible, layers: e.mesh.layers.mask, pos: e.mesh.position.toArray().map((n) => +n.toFixed(2)) })) });
+      window.__hdDbg = () => ({ labels: devs.map((d) => d.label), picked: pick.map((d) => d.label), sizes: eyes.map((e) => e.v.videoWidth + 'x' + e.v.videoHeight), vids: eyes.map((e) => e.v), meshes: () => hd.eyes.map((e) => ({ vis: e.mesh.visible, layers: e.mesh.layers.mask, pos: e.mesh.position.toArray().map((n) => +n.toFixed(2)) })), st: () => ({ on: hd.on, poses: hd.poses.length, lp: !!lastPose, vpos: lastPose ? lastPose.transform.position.toArray().map((n) => +n.toFixed(2)) : null, vt: hd.eyes.map((e) => e.v.currentTime) }) });
       return eyes;
     } catch { return []; }
   })();
