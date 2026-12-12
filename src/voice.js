@@ -10,6 +10,7 @@ export class Voice {
   constructor({ onState, onText, onCommand, onTalk }) {
     this.onState = onState; this.onText = onText; this.onCommand = onCommand; this.onTalk = onTalk;
     this.on = false; this.muted = false; // every session starts listening; mute only lasts until the app closes this.level = 0; this.state = 'off';
+    this.recent = []; this.log = []; // dedupe window + what the mic actually heard (window.__hwVoiceLog)
   }
   async start(existing) {
     if (this.on) return; this.on = true;
@@ -22,17 +23,18 @@ export class Voice {
     const src = this.ctx.createMediaStreamSource(stream), tap = new AudioWorkletNode(this.ctx, 'hw-tap');
     src.connect(tap); // not connected to the speakers
     const frame = Math.round(rate * 0.03); let acc = [], accN = 0;
-    let floor = 0.004, speaking = false, quiet = 0, buf = [], pre = [], dur = 0;
+    let floor = 0.004, speaking = false, quiet = 0, buf = [], pre = [], dur = 0, wasSpeaking = false, graceUntil = 0;
     tap.port.onmessage = ({ data }) => {
       acc.push(data); accN += data.length; if (accN < frame) return;
       const chunk = concat(acc); acc = []; accN = 0;
       let e = 0; for (const v of chunk) e += v * v; const rms = Math.sqrt(e / chunk.length); this.level = rms;
       if (!speaking) floor = floor * 0.97 + Math.min(rms, 0.05) * 0.03;
       const loud = rms > Math.max(0.012, floor * 3.2);
-      if (this.muted || AI.speaking) { pre = []; return; } // never hear itself talking
+      if (this.muted || AI.speaking) { pre = []; wasSpeaking = true; return; } // never hear itself talking
+      if (wasSpeaking && !AI.speaking) { wasSpeaking = false; graceUntil = performance.now() + 1200; } // echo tail: our own voice's aftermath is not him talking
       if (!speaking) {
         pre.push(chunk); if (pre.length > 10) pre.shift(); // 300 ms pre-roll so the first word isn't cut
-        if (loud) { speaking = true; buf = [...pre]; pre = []; quiet = 0; dur = 0; this.set('hearing'); }
+        if (loud && performance.now() > graceUntil) { speaking = true; buf = [...pre]; pre = []; quiet = 0; dur = 0; this.set('hearing'); }
       } else {
         buf.push(chunk); dur += 0.03; quiet = loud ? 0 : quiet + 0.03;
         if (quiet > 0.65 || dur > 9) {
@@ -51,6 +53,8 @@ export class Voice {
     this.set('thinking');
     try {
       const text = await AI.transcribe(wav(downsample(samples, rate, 16000), 16000));
+      this.log.push({ t: Date.now(), text }); if (this.log.length > 20) this.log.shift();
+      if (!heardGate(text, this.recent)) { this.set(this.muted ? 'muted' : 'ready'); return; } // noise hallucinations repeat verbatim: drop repeats and canned phrases
       const cmd = parse(text); this.onText?.(text, cmd);
       if (cmd) this.onCommand?.(cmd, text); else if (text && this.onTalk) this.onTalk(text); // chatter is a conversation now, not silence
     } catch (e) { this.onText?.('', null, e.message); }
@@ -58,6 +62,17 @@ export class Voice {
   }
   /** Tests feed text straight in (same path after transcription). */
   inject(text) { const cmd = parse(text); this.onText?.(text, cmd); if (cmd) this.onCommand?.(cmd, text); else if (this.onTalk) this.onTalk(text); }
+}
+
+/** Drop whisper noise-hallucinations: canned phrases, and verbatim repeats inside 45 s (noise repeats word-for-word). */
+export function heardGate(text, recent) {
+  const t = (text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!t) return false;
+  if (/^(thank you|thanks|bye\.?|you\.?|okay\.?|ok\.?|\.+|\[.*\]|subtitles by|www\.|thank\.)/.test(t)) return false;
+  const now = Date.now();
+  for (let i = recent.length - 1; i >= 0; i--) { if (now - recent[i].t > 45000) recent.splice(i, 1); else if (recent[i].k === t) return false; }
+  recent.push({ t: now, k: t });
+  return true;
 }
 
 /** On-device command parser. Returns {type, ...} or null for chatter. */
