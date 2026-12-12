@@ -8,15 +8,19 @@ export const MODELS = { vision: 'qwen/qwen3.8-27b', reason: 'openai/gpt-oss-120b
 /* ---------- PC AI (local, no quota, no daily limit) ---------- */
 // Probe order matters: the TWA page is https on github.io, which blocks raw http:// LAN fetches as
 // mixed content but TRUSTS http://127.0.0.1 — so the USB tunnel (adb reverse tcp:8790 tcp:8790) is
-// candidate 1 and the Wi-Fi LAN IP is candidate 2 (works once the router stops isolating clients,
-// or from the http emulator page). First one that answers /health wins and is remembered.
-const PC_CANDIDATES = ['http://127.0.0.1:8790', 'http://192.168.50.131:8790'];
+// candidate 1. Candidate 2 is the Tailscale Funnel public https endpoint (server.mjs serves the
+// tailnet cert on loopback:443 and funnel dials it): wireless, no Tailscale app on the Quest, and it
+// carries the x-pc-token header the public side requires. Candidate 3 is the raw LAN IP (dead while
+// the router isolates clients; useful from the http emulator page). First one that answers wins.
+const PC_CANDIDATES = ['http://127.0.0.1:8790', 'https://birbs-world.platypus-procyon.ts.net', 'http://192.168.50.131:8790'];
+const pcToken = () => localStorage.getItem('hw.pctoken') || '';
+const pcHeaders = () => (pcToken() ? { 'x-pc-token': pcToken() } : {});
 export const pc = { up: false, url: localStorage.getItem('hw.pcUrl') || '', checked: 0 };
 const PC_BY_VALUE = { [MODELS.vision]: 'qwen2.5vl:7b', [MODELS.reason]: 'jarvis-heavy', [MODELS.fast]: 'qwen3:4b-instruct' };
 export async function probePC() {
   pc.checked = Date.now();
   const tryUrl = async (u) => {
-    try { return (await fetch(u + '/health', { signal: AbortSignal.timeout(5000) })).ok; } catch { return false; }
+    try { return (await fetch(u + '/health', { headers: pcHeaders(), signal: AbortSignal.timeout(5000) })).ok; } catch { return false; }
   };
   if (pc.url && await tryUrl(pc.url)) { pc.up = true; return true; }
   const pinned = localStorage.getItem('hw.pcUrl');
@@ -78,7 +82,7 @@ async function post(url, body) {
   if (!pcModel && body.model === MODELS.vision && body.max_tokens > 950) body.max_tokens = 950;
   if (Array.isArray(body.messages)) for (const m of body.messages) if (Array.isArray(m.content)) for (const c of m.content) if (c.image_url) c.image_url.url = await shrinkImage(c.image_url.url);
   let u = url, headers = { 'Content-Type': 'application/json' }, b = body;
-  if (pcModel) { u = pc.url + '/v1/chat/completions'; b = { ...body, model: pcModel }; }
+  if (pcModel) { u = pc.url + '/v1/chat/completions'; b = { ...body, model: pcModel }; Object.assign(headers, pcHeaders()); }
   else headers.Authorization = `Bearer ${getKey()}`;
   for (let i = 0; ; i++) {
     let r;

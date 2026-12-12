@@ -1262,6 +1262,7 @@ function applyPair(text) {
   try { j = m ? JSON.parse(m[1]) : null; } catch {}
   if (j?.g) AI.setKey(j.g); else if (/^gsk_/.test(text.trim())) AI.setKey(text.trim()); else return false;
   if (j?.c) GC.setClientId(j.c);
+  if (j?.p) localStorage.setItem('hw.pctoken', j.p); // PC-AI funnel token (private/pair.html carries it)
   refreshLobby(); return true;
 }
 async function scanPair() {

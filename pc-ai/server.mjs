@@ -1,6 +1,17 @@
-// PC AI server for Homework Desk (Ansar 2026-12-12): the Quest 3 talks to this over LAN, this proxies
-// to local Ollama so homework AI runs on his PC with no quota and no daily limit.
-//   node pc-ai/server.mjs        (listens on 0.0.0.0:8790)
+// PC AI server for Homework Desk (Ansar 2026-12-12): the Quest 3 talks to this, this proxies to
+// local Ollama so homework AI runs on his PC with no quota and no daily limit.
+//   node pc-ai/server.mjs
+// Two listeners (added 2026-12-12 ~01:30):
+//   http  0.0.0.0:8790  trusted local path. The https TWA page blocks raw http://LAN-IP fetches as
+//                       mixed content but trusts http://127.0.0.1, so the Quest reaches this over the
+//                       USB tunnel: adb reverse tcp:8790 tcp:8790.
+//   https 127.0.0.1:443 public path via Tailscale Funnel. The node's tailnet cert (pc-ai/certs/,
+//                       issued with `tailscale cert birbs-world.platypus-procyon.ts.net`) makes
+//                       https://birbs-world.platypus-procyon.ts.net/ a trusted public https endpoint,
+//                       so the headset reaches the PC over plain Wi-Fi with no mixed content and no
+//                       Tailscale app or login on the Quest. Funnel dials the node's loopback:443.
+//                       The public side requires the x-pc-token header (pc-ai/token.txt, gitignored);
+//                       the local/tunnel side is trusted without it.
 // Models the app uses: qwen2.5vl:7b (vision), jarvis-heavy (reasoning), qwen3:4b-instruct (fast).
 // Groq stays the fallback in src/ai.js when this server is unreachable OR says 503.
 //
@@ -9,18 +20,28 @@
 // reached". Refuse early with 503 instead of burning minutes on a broken generation; the app then
 // falls back to Groq. keep_alive is short so VRAM goes back to the desktop when he stops studying.
 import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
 import { execSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 8790;
+const PUB_PORT = 443; // what tailscale funnel dials on the node (plain http; TLS terminates at the edge)
+const TLS_DOMAIN = 'birbs-world.platypus-procyon.ts.net';
+const CERT_DIR = path.join(HERE, 'certs');
+const CERT = path.join(CERT_DIR, TLS_DOMAIN + '.crt');
+const KEY = path.join(CERT_DIR, TLS_DOMAIN + '.key');
 const OLLAMA = process.env.PC_AI_OLLAMA || 'http://127.0.0.1:11434';
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, x-pc-token',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
   // Chromium Private Network Access: an https page (github.io) talking to localhost/private IP
   // sends a preflight with this header; answering it is what lets the fetch through
   'Access-Control-Allow-Private-Network': 'true',
 };
+const TOKEN = (process.env.PC_AI_TOKEN || fs.readFileSync(path.join(HERE, 'token.txt'), 'utf8')).trim();
 // GB needed on the GPU incl. KV-cache headroom; num_ctx is capped below so KV stays small
 const NEED = { 'qwen2.5vl:7b': 7, 'jarvis-heavy': 15, 'qwen3:4b-instruct': 3 };
 const CTX = { 'qwen2.5vl:7b': 4096, 'jarvis-heavy': 8192, 'qwen3:4b-instruct': 8192 };
@@ -38,12 +59,22 @@ const refreshFree = () => { cachedFree = freeGB(); };
 refreshFree();
 setInterval(refreshFree, 30000);
 
-http.createServer(async (req, res) => {
+// Tailscale-issued Let's Encrypt certs last 90 days: re-issue at startup once older than 60 days,
+// or issue now if missing, so the wireless path survives without anyone remembering to renew.
+try {
+  if (!fs.existsSync(CERT) || Date.now() - fs.statSync(CERT).mtimeMs > 60 * 86400e3) {
+    execSync(`tailscale cert ${TLS_DOMAIN}`, { cwd: CERT_DIR, timeout: 30000, stdio: 'ignore' });
+  }
+} catch { /* no tailscale CLI or offline: keep whatever cert files exist */ }
+
+const route = async (req, res, pub) => {
   const send = (code, obj) => {
     res.writeHead(code, { 'Content-Type': 'application/json', ...CORS });
     res.end(JSON.stringify(obj));
   };
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
+  // the funnel side is the open internet: only callers carrying the shared token get in
+  if (pub && req.headers['x-pc-token'] !== TOKEN) return send(401, { error: { message: 'missing or bad x-pc-token' } });
   if (req.url === '/health') return send(200, { ok: true, ollama: OLLAMA, freeGB: +cachedFree.toFixed(1) });
   if (req.method === 'POST' && req.url === '/v1/chat/completions') {
     let body = '';
@@ -102,4 +133,21 @@ http.createServer(async (req, res) => {
     return;
   }
   send(404, { error: 'not found' });
-}).listen(PORT, '0.0.0.0', () => console.log(`pc-ai listening on :${PORT} -> ${OLLAMA}`));
+};
+http.createServer((req, res) => { route(req, res, false); }).listen(PORT, '0.0.0.0', () => console.log(`pc-ai listening on :${PORT} -> ${OLLAMA}`));
+if (fs.existsSync(CERT) && fs.existsSync(KEY)) {
+  // NOTE 2026-12-12 ~02:00: the https listener that used to live here was WRONG for funnel:
+  // funnel terminates TLS at Tailscale's edge (the node's tailnet cert, see CertDomains in
+  // `tailscale status --json`) and dials the local port over PLAIN HTTP. A TLS listener on 443
+  // made the public path 502 while the tunnel path worked. The public http listener below is what
+  // funnel actually reaches; the cert files in pc-ai/certs/ are kept for a future tailnet-only
+  // https path (Quest running the Tailscale app) and are otherwise unused.
+  console.log('pc-ai: tailnet cert present (unused by funnel; kept for a tailnet-only https path)');
+}
+// Public path: funnel dials loopback:443 over plain HTTP and adds its own TLS at the edge.
+// Token-gated (pub=true) because anything on the internet can reach it.
+for (const host of ['127.0.0.1', '::1']) {
+  const s = http.createServer((req, res) => { route(req, res, true); });
+  s.on('error', (e) => console.log(`pc-ai public bind ${host} failed: ${e.code}`));
+  s.listen(PUB_PORT, host, () => console.log(`pc-ai public http on [${host}]:${PUB_PORT} (funnel: ${TLS_DOMAIN})`));
+}
