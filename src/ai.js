@@ -16,7 +16,7 @@ const PC_BY_VALUE = { [MODELS.vision]: 'qwen2.5vl:7b', [MODELS.reason]: 'jarvis-
 export async function probePC() {
   pc.checked = Date.now();
   const tryUrl = async (u) => {
-    try { return (await fetch(u + '/health', { signal: AbortSignal.timeout(1200) })).ok; } catch { return false; }
+    try { return (await fetch(u + '/health', { signal: AbortSignal.timeout(5000) })).ok; } catch { return false; }
   };
   if (pc.url && await tryUrl(pc.url)) { pc.up = true; return true; }
   const pinned = localStorage.getItem('hw.pcUrl');

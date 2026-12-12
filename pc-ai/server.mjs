@@ -31,6 +31,12 @@ function freeGB() {
     return parseInt(out.split('\n')[0], 10) / 1024;
   } catch { return -1; } // no nvidia-smi: don't block, let Ollama decide
 }
+// nvidia-smi costs 0.5-2 s, so /health must not run it inline: the app probes with a short timeout
+// and would always abort. Refresh in the background, serve the cached number.
+let cachedFree = -1;
+const refreshFree = () => { cachedFree = freeGB(); };
+refreshFree();
+setInterval(refreshFree, 30000);
 
 http.createServer(async (req, res) => {
   const send = (code, obj) => {
@@ -38,7 +44,7 @@ http.createServer(async (req, res) => {
     res.end(JSON.stringify(obj));
   };
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
-  if (req.url === '/health') return send(200, { ok: true, ollama: OLLAMA, freeGB: +freeGB().toFixed(1) });
+  if (req.url === '/health') return send(200, { ok: true, ollama: OLLAMA, freeGB: +cachedFree.toFixed(1) });
   if (req.method === 'POST' && req.url === '/v1/chat/completions') {
     let body = '';
     for await (const c of req) body += c;
