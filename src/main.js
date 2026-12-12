@@ -1200,7 +1200,10 @@ async function enterAR() {
   micP ||= navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   micP.catch((e) => { window.__micErr = (e.name || 'Error') + ': ' + e.message; });
   micP.then(() => { window.__micOk = 1; }, () => {});
-  openHdStreams().catch(() => {}); // the good room feed, opened in the same pre-session window
+  // the good room feed, opened in the same pre-session window — with a capped head start: the session
+  // grabs the cameras the moment it starts, so waiting a beat here is what lets the HD feed win the race;
+  // openHdStreams' own retries keep working after the session is up if the cameras were still held.
+  await Promise.race([openHdStreams().catch(() => []), new Promise((r) => setTimeout(r, 5000))]);
   const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }).catch((e) => { say('Could not start AR: ' + e.message); return null; });
   if (!session) return;
   renderer.xr.setReferenceSpaceType('local-floor');
