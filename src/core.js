@@ -225,9 +225,9 @@ export function initCore(X) {
       if (a < 1) p.dirty = true; // keep redrawing until the last card has landed
       if (a > 0) {
         ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - a) * 18);
-        rrect(ctx, x, y, maxW, hs[i], 14); ctx.fillStyle = C.paper; ctx.fill();
+        rrect(ctx, x, y, maxW, hs[i], 14); ctx.fillStyle = C.cardFill; ctx.fill();
         ctx.fillStyle = C.teal; rrect(ctx, x, y, 6, hs[i], 3); ctx.fill(); // left spine: reads as a step in a sequence
-        para(ctx, st.do, x + 24, y + 12, maxW - 48, 32, C.ink, 1.3, 600);
+        para(ctx, st.do, x + 24, y + 12, maxW - 48, 32, C.cardInk, 1.3, 600);
         ctx.restore();
       }
       y += hs[i] + 6;

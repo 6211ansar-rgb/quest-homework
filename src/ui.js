@@ -5,6 +5,9 @@ export const C = {
   glass: 'rgba(17,21,28,0.9)', glassHi: 'rgba(255,255,255,0.08)', ink: '#1d232c', paper: '#f4efe4',
   text: '#eef1f5', dim: '#9aa6b5', teal: '#3fc1b0', coral: '#ff5a4e', sage: '#7fbf8a', amber: '#ffb547',
 };
+// cardFill/cardInk = what step/check cards draw with. Defaults to paper-on-ink; themes
+// (holo) override so cards read as smoked glass instead of bright paper on dark glass.
+const C_BASE = { ...C, cardFill: C.paper, cardInk: C.ink };
 const FONT = '"Segoe UI", system-ui, sans-serif';
 const FONTD = '"Chakra Petch", "Segoe UI", system-ui, sans-serif'; // display face: angular tech, not stock
 // ---- design directions, switchable with ?theme= (item 5) ----
@@ -26,7 +29,7 @@ const THEMES = {
   },
   holo: { // D — instrument glass: smoked frosted body with depth + refracted edges, hard luminous instrumentation
     font: FONT, titleFont: FONTD, radius: 24, btn: 'holo',
-    pal: { glass: 'rgba(10,16,24,0.5)', glassHi: 'rgba(120,225,255,0.10)', ink: '#070b12', paper: '#e8f4ff', text: '#eaf6ff', dim: '#93a9bd', teal: '#5ce1ff', coral: '#ff6b81', sage: '#7dffc4', amber: '#ffd479' },
+    pal: { glass: 'rgba(10,16,24,0.5)', glassHi: 'rgba(120,225,255,0.10)', ink: '#070b12', paper: '#e8f4ff', text: '#eaf6ff', dim: '#93a9bd', teal: '#5ce1ff', coral: '#ff6b81', sage: '#7dffc4', amber: '#ffd479', cardFill: 'rgba(151,214,238,0.10)', cardInk: '#eaf6ff' },
   },
 };
 export const THEME_STATE = { name: 'classic', ...THEMES.classic };
@@ -34,6 +37,7 @@ export function applyTheme(name) {
   const t = THEMES[name] || THEMES.classic;
   THEME_STATE.name = THEMES[name] ? name : 'classic';
   Object.assign(THEME_STATE, t);
+  Object.assign(C, C_BASE); // reset first so keys a theme doesn't set (cardFill…) can't leak from the previous theme
   Object.assign(C, t.pal);
 }
 export function setTheme(name) { applyTheme(name); localStorage.setItem('hw.theme', name); }
@@ -354,8 +358,9 @@ export class Panel {
     }
     ctx.textAlign = 'left';
     this.shimmerRect = this._sweep && performance.now() - this._sweep < 800 ? { x: 0, y: 0, w: this.W, h: this.H } : null; // open-sweep band rides the shimmer shader
+    this.dirty = false; // clear BEFORE render: frames the render itself asks for (reveal anims, shimmer busy) must survive to the next tick
     this.render?.(ctx, this);
-    this.tex.needsUpdate = true; this.dirty = false;
+    this.tex.needsUpdate = true;
   }
 
   /** Animated "looking…" light band over a canvas-px rect (null hides it). Pure shader: no canvas redraws. */
