@@ -1155,6 +1155,9 @@ const zip = new ZipGesture((muted) => {
   dirtyAll();
 });
 window.__zip = zip; // test hook: synthetic swipes from CDP/emulator
+// the display face arrives async: redraw every panel once it lands so titles/keys never stay on the fallback
+document.fonts?.load?.('600 30px "Chakra Petch"').then(() => dirtyAll()).catch(() => {});
+document.fonts?.load?.('700 26px "Chakra Petch"').then(() => dirtyAll()).catch(() => {});
 renderer.setAnimationLoop((t, frame) => {
   // one bad frame must not kill the whole loop: a throw here stops rAF for good and freezes every panel
   try { loopTick(t, frame); } catch (e) { window.__loopErr = String((e && e.stack) || e).slice(0, 500); }

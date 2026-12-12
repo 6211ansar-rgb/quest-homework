@@ -6,6 +6,7 @@ export const C = {
   text: '#eef1f5', dim: '#9aa6b5', teal: '#3fc1b0', coral: '#ff5a4e', sage: '#7fbf8a', amber: '#ffb547',
 };
 const FONT = '"Segoe UI", system-ui, sans-serif';
+const FONTD = '"Chakra Petch", "Segoe UI", system-ui, sans-serif'; // display face: angular tech, not stock
 // ---- design directions, switchable with ?theme= (item 5) ----
 // Each theme swaps the C palette + type + panel/button styling. Panel content renderers
 // read C.* and call font()/rrect(), so they restyle automatically.
@@ -23,8 +24,8 @@ const THEMES = {
     font: '"Cascadia Code", Consolas, "Courier New", monospace', titleFont: '"Cascadia Code", Consolas, monospace', radius: 4, btn: 'hud',
     pal: { glass: 'rgba(5,9,9,0.93)', glassHi: 'rgba(0,255,205,0.05)', ink: '#03070a', paper: '#dfe8e6', text: '#d9f3ec', dim: '#6f8c86', teal: '#22e0b8', coral: '#ff5470', sage: '#8affc1', amber: '#ffd166' },
   },
-  holo: { // D — holographic spatial: see-through glass, thin luminous edges, glowing outlines, airy & futuristic
-    font: FONT, titleFont: FONT, radius: 22, btn: 'holo',
+  holo: { // D — instrument glass: smoked frosted body with depth + refracted edges, hard luminous instrumentation
+    font: FONT, titleFont: FONTD, radius: 24, btn: 'holo',
     pal: { glass: 'rgba(10,16,24,0.5)', glassHi: 'rgba(120,225,255,0.10)', ink: '#070b12', paper: '#e8f4ff', text: '#eaf6ff', dim: '#93a9bd', teal: '#5ce1ff', coral: '#ff6b81', sage: '#7dffc4', amber: '#ffd479' },
   },
 };
@@ -41,6 +42,7 @@ export function setTheme(name) { applyTheme(name); localStorage.setItem('hw.them
 const _themeParam = new URLSearchParams(location.search).get('theme');
 applyTheme(_themeParam || localStorage.getItem('hw.theme') || 'holo');
 export const font = (px, w = 500) => `${w} ${px}px ${THEME_STATE.font}`;
+export const fontD = (px, w = 600) => `${w} ${px}px ${THEME_STATE.titleFont}`; // display type: titles, keys, micro-labels
 const PX_PER_M = 1600; // canvas pixels per metre: 0.64 m panel = 1024 px
 
 let audio;
@@ -129,7 +131,7 @@ export class Panel {
     this.tex.dispose(); this.tex = new THREE.CanvasTexture(this.canvas); this.tex.colorSpace = THREE.SRGBColorSpace;
     this.mesh.material.map = this.tex; this.dirty = true;
   }
-  show(v = true) { if (v && !this.visible) this.t0 = performance.now(); this.visible = v; this.group.visible = v; if (v) this.dirty = true; } // data may have changed while hidden: always redraw on show
+  show(v = true) { if (v && !this.visible) this.t0 = performance.now(); this.visible = v; this.group.visible = v; if (v) { this.dirty = true; this._sweep = performance.now(); setTimeout(() => { this._sweep = 0; this.shimmerRect = null; this.dirty = true; }, 820); } } // data may have changed while hidden: always redraw on show; open runs a one-shot light sweep
   get W() { return this.canvas.width; } get H() { return this.canvas.height; }
 
   /** Register a hit region; draws nothing. */
@@ -168,20 +170,33 @@ export class Panel {
       ctx.shadowBlur = 0;
       if (!prs && !disabled) { rrect(ctx, x + 2, y + 2, w - 4, h * 0.42, r); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill(); }
       rrect(ctx, x, y + sink, w, h - sink, r); ctx.strokeStyle = accent || 'rgba(160,210,255,0.35)'; ctx.lineWidth = hov ? 2.5 : 1.5; ctx.stroke();
-    } else if (style === 'holo') { // D: luminous key with a real body — gradient glass, rim light, under-glow line
-      const r = Math.min(h / 2, 26);
-      if (!disabled && (hov || prs)) { ctx.shadowColor = accent || C.teal; ctx.shadowBlur = prs ? 8 : 22; }
+    } else if (style === 'holo') { // D: machined key — bevelled smoked body, icon chip slot, under-glow, display type
+      const r = Math.min(h / 2, 24);
+      if (!disabled && (hov || prs)) { ctx.shadowColor = accent || C.teal; ctx.shadowBlur = prs ? 10 : 24; }
       const g = ctx.createLinearGradient(0, y + sink, 0, y + h);
-      if (accent) { g.addColorStop(0, accent === C.coral ? 'rgba(255,107,129,0.55)' : 'rgba(92,225,255,0.50)'); g.addColorStop(1, 'rgba(10,26,40,0.55)'); }
-      else { g.addColorStop(0, hov ? 'rgba(150,220,255,0.20)' : 'rgba(150,220,255,0.09)'); g.addColorStop(1, 'rgba(10,20,34,0.30)'); }
-      rrect(ctx, x, y + sink, w, h - sink, r); ctx.fillStyle = disabled ? 'rgba(255,255,255,0.03)' : g; ctx.fill(); ctx.shadowBlur = 0;
-      if (!prs && !disabled) { rrect(ctx, x + 2, y + sink + 2, w - 4, (h - sink) * 0.45, r); ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fill(); }
+      if (accent) { g.addColorStop(0, accent === C.coral ? 'rgba(255,107,129,0.50)' : 'rgba(92,225,255,0.46)'); g.addColorStop(1, 'rgba(8,20,32,0.85)'); }
+      else { g.addColorStop(0, hov ? 'rgba(150,220,255,0.22)' : 'rgba(140,210,255,0.10)'); g.addColorStop(1, 'rgba(8,16,26,0.72)'); }
+      rrect(ctx, x, y + sink, w, h - sink, r); ctx.fillStyle = disabled ? 'rgba(255,255,255,0.04)' : g; ctx.fill(); ctx.shadowBlur = 0;
+      if (!prs && !disabled) { // top bevel light + bottom inner shadow: the key has real thickness
+        rrect(ctx, x + 2, y + sink + 2, w - 4, (h - sink) * 0.44, r); ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
+        rrect(ctx, x + 2, y + h - 6, w - 4, 4, 2); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+      }
       rrect(ctx, x, y + sink, w, h - sink, r);
       ctx.strokeStyle = disabled ? 'rgba(255,255,255,0.12)' : accent || (hov ? C.teal : 'rgba(150,220,255,0.55)');
       ctx.lineWidth = hov ? 2.2 : 1.4; ctx.stroke();
       if (!disabled) { // under-glow line: the key reads as lit from below, like a console control
-        ctx.save(); ctx.globalAlpha = hov ? 0.9 : 0.4; ctx.strokeStyle = accent || C.teal; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(x + r * 0.8, y + h - 3 + sink); ctx.lineTo(x + w - r * 0.8, y + h - 3 + sink); ctx.stroke(); ctx.restore();
+        ctx.save(); ctx.globalAlpha = hov ? 0.95 : 0.45; ctx.strokeStyle = accent || C.teal; ctx.lineWidth = 2;
+        if (hov) { ctx.shadowColor = accent || C.teal; ctx.shadowBlur = 10; }
+        ctx.beginPath(); ctx.moveTo(x + r * 0.8, y + h - 2 + sink); ctx.lineTo(x + w - r * 0.8, y + h - 2 + sink); ctx.stroke(); ctx.restore();
+      }
+      if (icon && !disabled) { // icon chip slot: the key carries its own symbol
+        const cs = Math.min(h - 18, 40), cx = x + 12, cy = y + sink + (h - sink - cs) / 2;
+        rrect(ctx, cx, cy, cs, cs, 10);
+        ctx.fillStyle = (accent || C.teal) + '26'; ctx.fill();
+        ctx.strokeStyle = (accent || C.teal) + (hov ? 'cc' : '66'); ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.fillStyle = accent || C.teal; ctx.font = fontD(Math.round(cs * 0.52), 600);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(icon, cx + cs / 2, cy + cs / 2 + 1);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       }
     } else { // classic pill (default, unchanged)
       const fill = disabled ? 'rgba(255,255,255,0.05)' : kind === 'primary' ? C.teal : kind === 'danger' ? C.coral : 'rgba(255,255,255,0.10)';
@@ -193,11 +208,13 @@ export class Panel {
     }
     const holo = THEME_STATE.btn === 'holo';
     ctx.fillStyle = disabled ? C.dim : holo ? (accent ? '#06121a' : C.text) : accent ? '#0a1214' : C.text;
-    let size = px; ctx.font = font(size, holo ? 500 : 600);
-    if (holo) { try { ctx.letterSpacing = '1px'; } catch {} }
-    const text = (icon ? icon + '  ' : '') + label;
-    while (ctx.measureText(text).width > w - 36 && size > 18) { size -= 1; ctx.font = font(size, holo ? 500 : 600); }
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x + w / 2, y + h / 2 + sink / 2 + 1);
+    let size = px; ctx.font = holo ? fontD(size, 600) : font(size, 600);
+    if (holo) { try { ctx.letterSpacing = '1.5px'; } catch {} }
+    const text = holo ? label : (icon ? icon + '  ' : '') + label; // holo puts the icon in its own chip slot
+    const chipW = holo && icon ? 12 + Math.min(h - 18, 40) + 12 : 0;
+    while (ctx.measureText(text).width > w - 36 - chipW && size > 18) { size -= 1; ctx.font = holo ? fontD(size, 600) : font(size, 600); }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + chipW + (w - chipW) / 2, y + h / 2 + sink / 2 + 1);
     ctx.restore();
     if (!disabled) this.region(id, x, y, w, h, onPress);
   }
@@ -208,13 +225,21 @@ export class Panel {
     ctx.clearRect(0, 0, W, H);
     const R = th.radius;
     // body
-    if (th.name === 'holo') { // D: aero glass — barely-there tint so the room reads straight through it
+    if (th.name === 'holo') { // D: instrument glass — smoked frosted body with real depth, lit from behind
+      ctx.save(); // back glow: the panel floats above the room instead of sitting on it
+      rrect(ctx, 10, 12, W - 20, H - 20, R);
+      ctx.shadowColor = 'rgba(70,190,235,0.35)'; ctx.shadowBlur = 46; ctx.shadowOffsetY = 10;
+      ctx.fillStyle = 'rgba(6,12,20,0.55)'; ctx.fill();
+      ctx.restore();
       const bg = ctx.createLinearGradient(0, 6, 0, H - 6);
-      bg.addColorStop(0, 'rgba(150,220,255,0.06)'); bg.addColorStop(0.45, 'rgba(20,40,60,0.10)'); bg.addColorStop(1, 'rgba(8,18,30,0.26)');
+      bg.addColorStop(0, 'rgba(24,38,54,0.86)'); bg.addColorStop(0.4, 'rgba(13,22,34,0.82)'); bg.addColorStop(1, 'rgba(7,12,19,0.88)');
       rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = bg; ctx.fill();
-      const st = ctx.createLinearGradient(0, 0, W * 0.7, H * 0.5); // diagonal glass streak
-      st.addColorStop(0, 'rgba(255,255,255,0.05)'); st.addColorStop(0.35, 'rgba(255,255,255,0.015)'); st.addColorStop(0.6, 'rgba(255,255,255,0)');
+      const st = ctx.createLinearGradient(0, 0, W * 0.7, H * 0.5); // diagonal liquid-glass sheen
+      st.addColorStop(0, 'rgba(255,255,255,0.07)'); st.addColorStop(0.35, 'rgba(255,255,255,0.02)'); st.addColorStop(0.6, 'rgba(255,255,255,0)');
       rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = st; ctx.fill();
+      const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75); // inner vignette: depth
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.30)');
+      rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = vg; ctx.fill();
     } else {
       rrect(ctx, 6, 6, W - 12, H - 12, R); ctx.fillStyle = C.glass; ctx.fill();
       const g = ctx.createLinearGradient(0, 0, 0, 120);
@@ -237,25 +262,44 @@ export class Panel {
     } else if (th.name === 'notes') { // B: warm double border (printed-card feel)
       rrect(ctx, 6.5, 6.5, W - 13, H - 13, R); ctx.strokeStyle = 'rgba(240,231,214,0.30)'; ctx.lineWidth = 2; ctx.stroke();
       rrect(ctx, 12, 12, W - 24, H - 24, Math.max(2, R - 6)); ctx.strokeStyle = 'rgba(240,231,214,0.12)'; ctx.lineWidth = 1; ctx.stroke();
-    } else if (th.name === 'holo') { // D: aero glass — luminous rim + corner brackets, no slab
-      const sh = ctx.createLinearGradient(0, 6, 0, 90);
-      sh.addColorStop(0, 'rgba(120,225,255,0.06)'); sh.addColorStop(1, 'rgba(120,225,255,0)');
-      rrect(ctx, 6, 6, W - 12, 84, R); ctx.fillStyle = sh; ctx.fill();
-      ctx.save();
+    } else if (th.name === 'holo') { // D: double hairline frame + refracted fringe + instrument brackets
+      const sh = ctx.createLinearGradient(0, 6, 0, 96);
+      sh.addColorStop(0, 'rgba(140,230,255,0.10)'); sh.addColorStop(1, 'rgba(140,230,255,0)');
+      rrect(ctx, 6, 6, W - 12, 90, R); ctx.fillStyle = sh; ctx.fill();
+      ctx.save(); // outer luminous rim
       rrect(ctx, 6.5, 6.5, W - 13, H - 13, R);
-      ctx.strokeStyle = 'rgba(150,230,255,0.70)'; ctx.lineWidth = 1.5;
-      ctx.shadowColor = 'rgba(92,225,255,0.75)'; ctx.shadowBlur = 14; ctx.stroke();
+      ctx.strokeStyle = 'rgba(170,240,255,0.72)'; ctx.lineWidth = 1.6;
+      ctx.shadowColor = 'rgba(92,225,255,0.7)'; ctx.shadowBlur = 12; ctx.stroke();
       ctx.restore();
-      ctx.save(); // corner brackets: the signature "instrument glass" detail
-      ctx.strokeStyle = 'rgba(190,245,255,0.95)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
-      ctx.shadowColor = 'rgba(92,225,255,0.9)'; ctx.shadowBlur = 10;
-      const b = 30, o = 8;
+      ctx.save(); // refracted fringe: cool + warm hairlines just inside the rim, like light bending in glass
+      rrect(ctx, 9.5, 9.5, W - 19, H - 19, Math.max(2, R - 3));
+      ctx.strokeStyle = 'rgba(120,225,255,0.30)'; ctx.lineWidth = 1; ctx.stroke();
+      rrect(ctx, 11.5, 11.5, W - 23, H - 23, Math.max(2, R - 4));
+      ctx.strokeStyle = 'rgba(255,150,190,0.16)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.restore();
+      ctx.save(); // glass lip: a 1px light catch along the inner top edge sells the material
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(6 + R, 7.5); ctx.lineTo(W - 6 - R, 7.5); ctx.stroke();
+      ctx.restore();
+      ctx.save(); // corner brackets with node dots: the signature instrument-glass detail
+      ctx.strokeStyle = 'rgba(195,246,255,0.95)'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(92,225,255,0.9)'; ctx.shadowBlur = 9;
+      const b = 34, o = 9;
       ctx.beginPath();
       ctx.moveTo(o, o + b); ctx.lineTo(o, o); ctx.lineTo(o + b, o);
       ctx.moveTo(W - o - b, o); ctx.lineTo(W - o, o); ctx.lineTo(W - o, o + b);
       ctx.moveTo(o, H - o - b); ctx.lineTo(o, H - o); ctx.lineTo(o + b, H - o);
       ctx.moveTo(W - o - b, H - o); ctx.lineTo(W - o, H - o); ctx.lineTo(W - o, H - o - b);
       ctx.stroke();
+      ctx.fillStyle = 'rgba(220,250,255,0.95)';
+      for (const [nx, ny] of [[o, o + b], [o + b, o], [W - o - b, o], [W - o, o + b], [o, H - o - b], [o + b, H - o], [W - o - b, H - o], [W - o, H - o - b]]) {
+        ctx.beginPath(); ctx.arc(nx, ny, 2.6, 0, 7); ctx.fill();
+      }
+      ctx.restore();
+      ctx.save(); // header dot-matrix microtexture: cockpit density without moiré in the body
+      rrect(ctx, 6, 6, W - 12, 108, R); ctx.clip();
+      ctx.fillStyle = 'rgba(150,230,255,0.05)';
+      for (let dx = 16; dx < W; dx += 14) for (let dy = 16; dy < 108; dy += 14) ctx.fillRect(dx, dy, 1.6, 1.6);
       ctx.restore();
     } else { // classic + aurora
       rrect(ctx, 6.5, 6.5, W - 13, H - 13, R);
@@ -290,18 +334,26 @@ export class Panel {
       ctx.textBaseline = 'top'; ctx.textAlign = 'left';
       const tx = this.glyph ? 96 : 40;
       if (th.name === 'holo') {
-        ctx.font = font(26, 500); ctx.fillStyle = 'rgba(190,240,255,0.92)';
-        try { ctx.letterSpacing = '3px'; } catch {}
-        ctx.save(); ctx.shadowColor = 'rgba(92,225,255,0.5)'; ctx.shadowBlur = 10;
-        ctx.fillText(this.title.toUpperCase(), tx, 46); ctx.restore();
+        ctx.font = fontD(27, 600); ctx.fillStyle = 'rgba(205,245,255,0.96)';
+        try { ctx.letterSpacing = '4px'; } catch {}
+        ctx.save(); ctx.shadowColor = 'rgba(92,225,255,0.55)'; ctx.shadowBlur = 12;
+        ctx.fillText(this.title.toUpperCase(), tx, 44); ctx.restore();
         try { ctx.letterSpacing = '0px'; } catch {}
+        const rw = W - 44 - tx; // instrument rule under the title: ticks + status LED read as a live panel
+        ctx.strokeStyle = 'rgba(150,230,255,0.28)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(tx, 86); ctx.lineTo(tx + rw, 86); ctx.stroke();
+        ctx.beginPath();
+        for (let i = 1; i <= 3; i++) { const px2 = tx + rw * (i / 4); ctx.moveTo(px2, 82); ctx.lineTo(px2, 90); }
+        ctx.stroke();
+        ctx.save(); ctx.fillStyle = C.teal; ctx.shadowColor = C.teal; ctx.shadowBlur = 8;
+        ctx.beginPath(); ctx.arc(tx + rw - 4, 86, 3.4, 0, 7); ctx.fill(); ctx.restore();
       } else {
         ctx.font = `600 30px ${th.titleFont}`; ctx.fillStyle = th.name === 'notes' ? C.amber : C.dim;
         ctx.fillText(th.name === 'hud' ? '[ ' + this.title.toUpperCase() + ' ]' : this.title.toUpperCase(), tx, 46);
       }
     }
     ctx.textAlign = 'left';
-    this.shimmerRect = null;
+    this.shimmerRect = this._sweep && performance.now() - this._sweep < 800 ? { x: 0, y: 0, w: this.W, h: this.H } : null; // open-sweep band rides the shimmer shader
     this.render?.(ctx, this);
     this.tex.needsUpdate = true; this.dirty = false;
   }
