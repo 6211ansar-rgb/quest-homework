@@ -78,6 +78,12 @@ async function post(url, body) {
       }
       throw e;
     }
+    // PC said 502/503 (ollama down, or not enough free video memory): same graceful drop to Groq
+    if (pcModel && (r.status === 502 || r.status === 503)) {
+      pc.up = false; onBusy?.('PC AI busy or out of video memory — using the cloud AI instead');
+      u = url; b = body; pcModel = null; headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${getKey()}` };
+      continue;
+    }
     if (r.ok) return r;
     if (r.status === 401) throw new Error('The AI key was refused. Pair again from the start page.');
     if (r.status === 429) {
