@@ -114,3 +114,10 @@
   racing the XR session). Verified: grep finds zero hd refs, page boots in Chrome with clean console, __loopErr null,
   __hdDbg undefined, __hwDbg/core/input all present. Depth verdict stands separately: the TWA does NOT grant
   depth-sensing, so three.js occlusion is OFF on hardware (emulator had it) — panels are not hand-occluded on the Quest.
+- 2026-12-13 ~01:4x FORM PICKED + DRIFT v2 (design/ambient-companion.html): Ansar: "drift is the best but i think the
+  orb is too basic." Drift is now the DEFAULT variant and was rebuilt from a plain gradient orb into a layered living
+  light-form: breathing aura + hot nucleus + fresnel shell rim + two tilted orbit planes (rotateX-tilted, counter-
+  rotating) carrying glowing motes + swaying comet tail + ambient sparks; state-reactive (listening = motes speed up,
+  core brightens, ripple rings; thinking = hue shifts violet, orbits slow, core dims; speaking = fast ripple + pulse).
+  Perch/Halo kept as switchable alternatives. Verified desktop+phone (phone: presence moved to top:34% so the orbits
+  clear the header chip) + all four states clicked through in headless Chrome.
