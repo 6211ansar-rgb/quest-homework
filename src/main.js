@@ -1132,6 +1132,9 @@ async function askWhy(k, question) {
 
 /* ---------------- render loop ---------------- */
 const input = new Input(renderer, scene, camera, panels);
+window.__input = input; // debug hook
+// on-device hand-input diagnostic: are XR hand sources arriving, are joint poses readable, does pinch fire
+window.__inputDbg = () => { const s = renderer.xr.getSession?.(); return { presenting: renderer.xr.isPresenting, sources: s?.inputSources ? [...s.inputSources].map((x) => ({ h: x.handedness, hand: !!x.hand, joints: x.hand ? x.hand.size : 0 })) : null, tips: input.tips.map((t) => (t ? t.toArray().map((n) => +n.toFixed(2)) : null)), pinch: input.state.map((st) => st.pinch), ctrlPinch: input.state.map((st) => st.ctrlPinch), loopErr: window.__loopErr || null }; };
 input.hands.forEach((h) => h.addEventListener('connected', (e) => { h.userData.handedness = e.data.handedness; }));
 input.grabbables = () => [visual];
 AI.setOnBusy((m) => { S.status = m || S.status.replace(/^Busy.*$/, ''); dock.dirty = true; }); // a rate-limit wait is a status, not an error
@@ -1157,7 +1160,7 @@ const XAPI = {
   openGcLesson: (want) => openGcLesson(want),
   loadDriveImages: async (id) => { if (window.__fakeDrive) return Promise.all(window.__fakeDrive(id).map(loadImg)); // test hook (only when a test sets it)
     const { blob, mime } = await GC.fetchDriveFile(id); const urls = mime === 'application/pdf' ? await pdfToImages(blob) : mime.startsWith('image/') ? [await blobToDataUrl(blob)] : null; if (!urls) throw new Error(`Can't open ${mime} notes yet.`); return Promise.all(urls.map(loadImg)); },
-  fingertip: () => { if (window.__tip) return window.__tip.clone(); /* test hook */ for (const h of [input.hands[1], input.hands[0]]) { const j = h.joints?.['index-finger-tip']; if (j && j.visible !== false) return j.getWorldPosition(new THREE.Vector3()); } return null; },
+  fingertip: () => { if (window.__tip) return window.__tip.clone(); /* test hook */ for (const t of [input.tips[1], input.tips[0]]) if (t) return t.clone(); return null; },
 };
 const core = initCore(XAPI);
 window.__hwCore = core; // test hook: inject() text into the voice pipeline from CDP
@@ -1202,7 +1205,7 @@ function loopTick(t, frame) {
     const k = Math.min(1, (t - visual.userData.t0) / 400); visual.scale.setScalar(0.9 + 0.1 * k);
     if (visual.userData.spin) visual.userData.spin.rotation.z = t * 0.00025;
   }
-  if (renderer.xr.isPresenting) input.update(t);
+  if (renderer.xr.isPresenting) input.update(t, frame);
   renderer.render(scene, camera);
 }
 renderer.xr.addEventListener('sessionend', () => { laidOut = false; tracker?.stop(); if (S.live.on) toggleWatch(); AI.stopSpeaking(); document.body.classList.remove('in-xr'); refreshLobby(); });

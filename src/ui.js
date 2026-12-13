@@ -474,6 +474,7 @@ export class Input {
     this.hands = [0, 1].map((i) => renderer.xr.getHand(i));
     this.ctrls = [0, 1].map((i) => renderer.xr.getController(i));
     this.state = [{}, {}];
+    this.tips = [null, null]; // world fingertip per hand, cached each frame for main.js (point-to-ask, zip)
     this.ray = new THREE.Raycaster();
     // cursor: a ring anchored ON the touched surface + a tether from the fingertip, or a free ring around the
     // finger when nothing is touched. The old floating joint-dot cloud read as "a circle poorly tracking my
@@ -501,22 +502,45 @@ export class Input {
 
   joint(hand, name) { const j = hand.joints?.[name]; return j && j.visible !== false && j.position ? j : null; }
 
+  // Joint world positions. Measured 2026-12-12: three.js r181's getHand() does NOT populate
+  // .joints (zero '.joints' occurrences in three.module.js r181) — on the real headset
+  // hand.joints is undefined, so the old code never saw a pinch: panels ungrabbable and the
+  // SYSTEM answered his pinches with the Meta menu ("menus cover my hand… not in the 3D
+  // environment"). Read the WebXR hand input directly instead:
+  // session.inputSources[i].hand.get(jointName) + frame.getPose(...). Injected joints (the
+  // emulator test path) still take precedence when present.
+  jointPos(i, name, hand, frame, session) {
+    const j = hand?.joints?.[name];
+    if (j && j.visible !== false && j.position) return j.getWorldPosition(new THREE.Vector3());
+    if (!frame || !session) return null;
+    const space = session.inputSources?.[i]?.hand?.get?.(name);
+    if (!space) return null;
+    const pose = frame.getPose(space, this.r.xr.getReferenceSpace());
+    if (!pose) return null;
+    const p = pose.transform.position;
+    return new THREE.Vector3(p.x, p.y, p.z);
+  }
+
   sample(i, frame) {
     const hand = this.hands[i], s = this.state[i];
-    const tip = this.joint(hand, 'index-finger-tip'), thumb = this.joint(hand, 'thumb-tip'), knuckle = this.joint(hand, 'index-finger-phalanx-proximal');
+    const session = this.r.xr.getSession?.();
+    const src = session?.inputSources?.[i];
+    const handedness = src?.handedness || hand.userData?.handedness;
+    const tip = this.jointPos(i, 'index-finger-tip', hand, frame, session);
+    const thumb = this.jointPos(i, 'thumb-tip', hand, frame, session);
+    const knuckle = this.jointPos(i, 'index-finger-phalanx-proximal', hand, frame, session);
     const head = new THREE.Vector3(); this.camera.getWorldPosition(head);
     if (tip && thumb && knuckle) {
-      const tp = tip.getWorldPosition(new THREE.Vector3()), th = thumb.getWorldPosition(new THREE.Vector3()), kn = knuckle.getWorldPosition(new THREE.Vector3());
-      const d = tp.distanceTo(th);
+      const d = tip.distanceTo(thumb);
       // hysteresis, loosened 2026-12-12 ~18:5x: 18 mm never fired on Ansar's hand tracking
       // ("panels are still not grabbable with my hand"). 28 mm close / 50 mm hold catches a real
       // pinch without flicker; accidental pinches only matter while a target is under the ray.
       s.pinch = s.pinch ? d < 0.05 : d < 0.028;
       // shoulder-anchored ray like the Quest system pointer
       const side = i === 0 ? -1 : 1, right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion()));
-      const shoulder = head.clone().add(new THREE.Vector3(0, -0.18, 0)).addScaledVector(right, 0.17 * (hand.userData.handedness === 'left' ? -1 : hand.userData.handedness === 'right' ? 1 : side));
-      const pinchPt = tp.clone().lerp(th, 0.5);
-      return { kind: 'hand', poke: tp, pinchPt, pinch: s.pinch, ray: { o: kn, d: kn.clone().sub(shoulder).normalize() }, hand };
+      const shoulder = head.clone().add(new THREE.Vector3(0, -0.18, 0)).addScaledVector(right, 0.17 * (handedness === 'left' ? -1 : handedness === 'right' ? 1 : side));
+      const pinchPt = tip.clone().lerp(thumb, 0.5);
+      return { kind: 'hand', poke: tip, pinchPt, pinch: s.pinch, ray: { o: knuckle, d: knuckle.clone().sub(shoulder).normalize() }, hand };
     }
     const c = this.ctrls[i];
     if (c.visible !== false && c.matrixWorld && s.ctrlPinch !== undefined) {
@@ -527,12 +551,13 @@ export class Input {
     return null;
   }
 
-  update(now) {
+  update(now, frame) {
     const vis = this.panels.filter((p) => p.visible);
     const meshes = vis.map((p) => p.mesh);
     const camQ = this.camera.getWorldQuaternion(new THREE.Quaternion());
     for (let i = 0; i < 2; i++) {
-      const s = this.state[i], v = this.vis[i], src = this.sample(i);
+      const s = this.state[i], v = this.vis[i], src = this.sample(i, frame);
+      this.tips[i] = src?.poke || null; // world fingertip for point-to-ask / zip gesture (main.js)
       if (!src) { v.g.visible = false; this.release(i); continue; }
       v.g.visible = true;
       let target = null; // {panel, region, c, mode}
