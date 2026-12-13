@@ -126,91 +126,16 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .stage[data-state="speaking"] .perch-mouth{animation:talk .34s ease-in-out infinite}
 @keyframes talk{0%,100%{transform:translateX(-50%) scaleY(.5)}50%{transform:translateX(-50%) scaleY(1.5)}}
 
-/* --- variant: DRIFT (living light-form: nucleus + fresnel shell + tilted orbit planes + motes + wisp tail) --- */
-.presence.drift{left:50%;top:22%;transform:translate(-50%,0)}
-.drift-float{position:relative;width:0;height:0;animation:floaty 5.4s ease-in-out infinite;
-  transform:translate(calc(var(--px)*7px), calc(var(--py)*5px))}
-@keyframes floaty{0%,100%{margin-top:0}50%{margin-top:-13px}}
-/* soft outer aura that breathes — the "presence" halo, not a hard ball */
-.drift-aura{position:absolute;left:50%;top:50%;width:200px;height:200px;margin:-100px 0 0 -100px;border-radius:50%;
-  background:radial-gradient(circle, color-mix(in srgb, var(--glow) 20%, transparent) 0%, transparent 62%);
-  animation:aurabreathe 4.6s ease-in-out infinite;pointer-events:none}
-@keyframes aurabreathe{0%,100%{transform:scale(1);opacity:.7}50%{transform:scale(1.12);opacity:1}}
-/* comet wisp tail trailing below, swaying as it drifts */
-.drift-tail{position:absolute;left:50%;top:26px;width:26px;height:120px;margin-left:-13px;
-  background:linear-gradient(to bottom, color-mix(in srgb, var(--glow) 34%, transparent), transparent 82%);
-  filter:blur(7px);border-radius:50% 50% 60% 60%/40% 40% 60% 60%;
-  transform-origin:top center;animation:tailsway 5.4s ease-in-out infinite;opacity:.5;pointer-events:none}
-@keyframes tailsway{0%,100%{transform:rotate(-4deg) scaleY(1)}50%{transform:rotate(5deg) scaleY(1.12)}}
-/* two tilted orbit planes carrying glowing motes — structure so it reads as a body, not a sphere */
-.orbit{position:absolute;left:50%;top:50%;border-radius:50%;
-  border:1px solid color-mix(in srgb, var(--glow) 26%, transparent);pointer-events:none;
-  filter:blur(.7px);box-shadow:0 0 7px color-mix(in srgb, var(--glow) 16%, transparent)}
-.orbit.o1{width:132px;height:132px;margin:-66px 0 0 -66px;transform:rotateX(66deg);animation:planespin 9s linear infinite}
-.orbit.o2{width:168px;height:168px;margin:-84px 0 0 -84px;transform:rotateX(60deg) rotateZ(48deg);
-  border-color:color-mix(in srgb, var(--glow) 15%, transparent);animation:planespin 15s linear infinite reverse}
-@keyframes planespin{from{rotate:0deg}to{rotate:360deg}}
-.mote{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;
-  background:color-mix(in srgb, var(--glow) 92%, #fff);
-  box-shadow:0 0 10px 3px color-mix(in srgb, var(--glow) 60%, transparent);
-  animation:moteorbit 9s linear infinite}
-@keyframes moteorbit{from{transform:rotate(0deg) translateX(var(--R,60px))}to{transform:rotate(360deg) translateX(var(--R,60px))}}
-.orbit.o1 .mote{--R:66px}
-.orbit.o2 .mote{--R:84px}
-.mote.m2{animation-delay:-4.5s}
-.mote.m3{animation-delay:-6s;width:5px;height:5px;opacity:.8}
-/* living flame core — soft volumetric light: hot base pool, flickering body, rising ember.
-   No hard edges, no spin, no ball or gem silhouette: it reads as light, not an object */
-.drift-core{position:absolute;left:50%;top:50%;width:64px;height:92px;margin:-56px 0 0 -32px;
-  --cg:drop-shadow(0 0 16px color-mix(in srgb, var(--glow) 55%, transparent))
-       drop-shadow(0 0 52px color-mix(in srgb, var(--glow) 22%, transparent));
-  background:
-    radial-gradient(ellipse 22% 26% at 52% 26%, color-mix(in srgb, var(--glow) 65%, #fff) 0%, transparent 68%),
-    radial-gradient(ellipse 44% 52% at 50% 56%, color-mix(in srgb, var(--glow) 80%, #fff) 0%,
-      color-mix(in srgb, var(--glow) 92%, transparent) 38%, transparent 72%),
-    radial-gradient(ellipse 46% 26% at 50% 80%, #fffdf4 0%, color-mix(in srgb, var(--glow) 95%, #fff) 30%,
-      transparent 68%);
-  filter:var(--cg);
-  animation:flameflick 2.6s ease-in-out infinite}
-/* the hot heart sits low in the flame like a real fire's base, pulsing softly */
-.drift-core::before{content:"";position:absolute;left:50%;top:72%;width:24px;height:24px;margin:-12px;border-radius:50%;
-  background:radial-gradient(circle, #fff 0%, color-mix(in srgb, var(--glow) 92%, #fff) 45%, transparent 75%);
-  filter:blur(2px);animation:heartpulse 1.9s ease-in-out infinite}
-/* an ember breaking off and rising — the form is never still */
-.drift-core::after{content:"";position:absolute;left:55%;top:34%;width:4px;height:4px;border-radius:50%;
-  background:color-mix(in srgb, var(--glow) 90%, #fff);
-  box-shadow:0 0 8px 2px color-mix(in srgb, var(--glow) 55%, transparent);
-  animation:emberrise 3.4s ease-in infinite}
-@keyframes flameflick{0%,100%{transform:scale(1) skewX(0deg);opacity:.96}
-  18%{transform:scale(1.05,.97) skewX(1.6deg);opacity:1}
-  34%{transform:scale(.97,1.06) skewX(-1.4deg);opacity:.92}
-  52%{transform:scale(1.03,1) skewX(.8deg);opacity:.98}
-  70%{transform:scale(.98,1.04) skewX(-1.8deg);opacity:.93}
-  86%{transform:scale(1.04,.98) skewX(1.2deg);opacity:1}}
-@keyframes heartpulse{0%,100%{transform:scale(.85);opacity:.8}50%{transform:scale(1.12);opacity:1}}
-@keyframes emberrise{0%{transform:translate(0,16px);opacity:0}16%{opacity:.95}
-  100%{transform:translate(7px,-52px);opacity:0}}
-/* state ripple */
-.drift-ring{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;
-  border:1px solid color-mix(in srgb, var(--glow) 40%, transparent);opacity:0;transform:scale(.6);pointer-events:none}
-.stage[data-state="listening"] .drift-ring{animation:ringout 1.5s ease-out infinite}
-.stage[data-state="speaking"] .drift-ring{animation:ringout 1.1s ease-out infinite}
-@keyframes ringout{0%{opacity:.75;transform:scale(.55)}100%{opacity:0;transform:scale(1.5)}}
-/* ambient sparks twinkling around the body */
-.spark{position:absolute;border-radius:50%;background:color-mix(in srgb, var(--glow) 85%, #fff);
-  box-shadow:0 0 8px 2px color-mix(in srgb, var(--glow) 55%, transparent);pointer-events:none;
-  animation:sparktw 3.4s ease-in-out infinite}
-.spark.s1{left:34px;top:-30px;width:4px;height:4px;animation-delay:-.6s}
-.spark.s2{left:-40px;top:16px;width:3px;height:3px;animation-delay:-1.7s}
-.spark.s3{left:26px;top:40px;width:3px;height:3px;animation-delay:-2.6s}
-@keyframes sparktw{0%,100%{transform:translateY(0);opacity:.25}50%{transform:translateY(-10px);opacity:.9}}
-/* state-reactive motion */
-.stage[data-state="listening"] .orbit{animation-duration:4.5s}
-.stage[data-state="listening"] .drift-core{filter:brightness(1.25) var(--cg)}
-.stage[data-state="thinking"] .orbit{animation-duration:16s}
-.stage[data-state="thinking"] .drift-core{filter:brightness(.8) saturate(.8) var(--cg);animation-duration:4.6s}
-.stage[data-state="speaking"] .drift-core{animation:flameflick .9s ease-in-out infinite}
-.stage[data-state="speaking"] .drift-aura{animation-duration:1.6s}
+/* --- variant: DRIFT — a fire spirit that lives ON the desk: canvas particle flame,
+   eyes that blink and follow you, light pooling on the desk, warm spill on the props.
+   No orbits, no rings, no bob: it simulates, it does not loop a CSS animation. --- */
+.presence.drift{left:50%;bottom:31%;transform:translateX(-50%)}
+#drift-cv{position:absolute;left:-230px;bottom:0;width:460px;height:560px;pointer-events:none}
+/* the warm light the spirit throws onto the desk + props; opacity is the flame's own energy */
+.drift-spill{display:none;position:absolute;left:50%;bottom:19vh;transform:translateX(-50%);
+  width:46vw;height:30vh;pointer-events:none;filter:blur(6px);mix-blend-mode:screen;opacity:0;
+  background:radial-gradient(50% 55% at 50% 62%, rgba(255,166,88,.34), rgba(255,140,60,.12) 55%, transparent 75%)}
+.stage[data-variant="drift"] .drift-spill{display:block}
 
 /* --- variant: HALO (minimal ring on the desk) --- */
 .presence.halo{left:50%;bottom:26%;transform:translateX(-50%)}
@@ -234,7 +159,7 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .speech{position:absolute;left:50%;transform:translateX(-50%);width:min(560px,86vw);
   display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none}
 .stage[data-variant="perch"] .speech{bottom:calc(27% + 130px)}
-.stage[data-variant="drift"] .speech{top:calc(22% + 150px)}
+.stage[data-variant="drift"] .speech{top:auto;bottom:calc(31% + 270px)}
 .stage[data-variant="halo"]  .speech{bottom:calc(26% + 110px)}
 
 .dictate{display:flex;align-items:center;gap:10px;opacity:0;transition:opacity .35s;
@@ -357,8 +282,9 @@ header .sub{font-size:12px;color:var(--ink-dim);margin-top:3px}
   header h1{font-size:16px}
   .presence.perch{left:50%;bottom:30%}
   .presence.halo{bottom:29%}
-  .presence.drift{top:34%}
-  .stage[data-variant="drift"] .speech{top:calc(34% + 150px)}
+  #drift-cv{left:-170px;width:340px;height:420px}
+  .drift-spill{width:82vw}
+  .stage[data-variant="drift"] .speech{top:auto;bottom:calc(31% + 220px)}
   .stage[data-variant="perch"] .speech{bottom:calc(30% + 120px)}
   .stage[data-variant="halo"] .speech{bottom:calc(29% + 100px)}
   .card{right:50%;transform:translate(50%,14px) scale(.97);bottom:44%}
@@ -392,6 +318,8 @@ header .sub{font-size:12px;color:var(--ink-dim);margin-top:3px}
 <!-- the AI, as a presence in the room -->
 <div class="stage" id="stage" data-state="idle" data-variant="drift">
 
+  <div class="drift-spill" id="drift-spill"></div>
+
   <div class="presence perch on" id="p-perch">
     <div class="perch-pool"></div>
     <div class="perch-body">
@@ -402,16 +330,7 @@ header .sub{font-size:12px;color:var(--ink-dim);margin-top:3px}
   </div>
 
   <div class="presence drift" id="p-drift">
-    <div class="drift-float">
-      <div class="drift-aura"></div>
-      <div class="drift-tail"></div>
-      <div class="orbit o1"><i class="mote m1"></i><i class="mote m2"></i></div>
-      <div class="orbit o2"><i class="mote m3"></i></div>
-      <div class="drift-ring"></div>
-
-      <div class="drift-core"></div>
-      <i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i>
-    </div>
+    <canvas id="drift-cv"></canvas>
   </div>
 
   <div class="presence halo" id="p-halo">
@@ -605,6 +524,202 @@ $("#info-btn").addEventListener("click", () => $("#info").classList.toggle("show
 /* ---------- boot: auto-play once so the flow shows itself ---------- */
 setVariant("drift"); setState("idle");
 setTimeout(() => { if (!userTouched) play(); }, 1200);
+</script>
+
+<script>
+"use strict";
+/* ---------- DRIFT: the presence simulated on canvas ----------
+   A real particle flame (additive soft sprites + turbulence) with a body, eyes that
+   blink and follow the cursor, a light pool on the desk and warm spill on the props.
+   All geometry scales from the canvas size, so desktop and phone share one engine.
+   States change its behaviour: thinking turns it cool and slow, listening makes it
+   lean toward your cursor, speaking makes it surge like speech. */
+(() => {
+  const cv = document.getElementById("drift-cv");
+  if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const stage = document.getElementById("stage");
+  const spill = document.getElementById("drift-spill");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let W = 0, H = 0;
+
+  function resize(){
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  addEventListener("resize", resize); resize();
+
+  /* pre-rendered soft sprites, one per tint — additive stacking of these is what
+     makes the flame read as volumetric light instead of a painted shape */
+  const TINTS = {
+    warm: ["#fff8ec", "#ffe3b0", "#ffb46b", "#ff8a3c", "#e85a20"],
+    cool: ["#f4f2ff", "#d9d2ff", "#b9a3ff", "#8f7ae0", "#6a55b8"],
+  };
+  const sprites = {};
+  for (const pal of Object.values(TINTS))
+    for (const c of pal){
+      const s = document.createElement("canvas"); s.width = s.height = 64;
+      const g = s.getContext("2d");
+      const rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      rg.addColorStop(0, c); rg.addColorStop(.45, c + "aa"); rg.addColorStop(1, c + "00");
+      g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+      sprites[c] = s;
+    }
+
+  /* cheap smooth turbulence — layered sines, good enough at this scale */
+  const nz = (x, y, t) =>
+    Math.sin(x * .045 + t * 1.35) + Math.sin(y * .06 - t * .8) +
+    Math.sin((x + y) * .032 + t * .6) + Math.sin((x - y) * .05 - t * 1.1);
+
+  const P = [];
+  let acc = 0, t = 0, last = performance.now();
+  let blinkT = 0, blink = 0, nextBlink = 2.5;
+  let px = 0, py = 0;
+  addEventListener("pointermove", e => {
+    px = (e.clientX / innerWidth) * 2 - 1; py = (e.clientY / innerHeight) * 2 - 1;
+  });
+
+  const STATE = {
+    idle:      { rate: 64,  rise: 1.0,  dim: 1.0,  pal: "warm", eye: 1.0,  lean: 0 },
+    wake:      { rate: 120, rise: 1.5,  dim: 1.2,  pal: "warm", eye: 1.35, lean: 0 },
+    listening: { rate: 84,  rise: 1.15, dim: 1.15, pal: "warm", eye: 1.3,  lean: 1 },
+    thinking:  { rate: 44,  rise: .55,  dim: .85,  pal: "cool", eye: .35,  lean: 0 },
+    speaking:  { rate: 104, rise: 1.3,  dim: 1.1,  pal: "warm", eye: 1.2,  lean: 0 },
+    summon:    { rate: 120, rise: 1.4,  dim: 1.15, pal: "warm", eye: 1.3,  lean: 0 },
+  };
+
+  function spawn(st){
+    const r = W * .06;
+    P.push({
+      x: W / 2 + (Math.random() - .5) * r * 2,
+      y: H * .74 + (Math.random() - .5) * 6,
+      vx: (Math.random() - .5) * 8,
+      vy: -(26 + Math.random() * 30) * st.rise,
+      life: 0, max: .9 + Math.random() * .8,
+      sz: (W * .075) * (0.7 + Math.random() * 0.8),
+      seed: Math.random() * 10,
+    });
+  }
+
+  function frame(now){
+    requestAnimationFrame(frame);
+    const dt = Math.min((now - last) / 1000, .05); last = now;
+    if (stage.dataset.variant !== "drift" || document.hidden) return;
+    const st = STATE[stage.dataset.state] || STATE.idle;
+    const ts = reduce ? .3 : 1;
+    t += dt * ts;
+
+    /* voice envelope while speaking: surges like speech, not a constant burn */
+    let surge = 1;
+    if (st === STATE.speaking || st === STATE.summon)
+      surge = .75 + .45 * ((Math.sin(t * 9.1) + Math.sin(t * 13.7 + 1.3)) * .5 + .5);
+
+    acc += st.rate * surge * dt * ts;
+    while (acc >= 1){ acc--; if (P.length < 420) spawn(st); }
+
+    const cx = W / 2;
+    for (let i = P.length - 1; i >= 0; i--){
+      const p = P[i];
+      p.life += dt * ts;
+      if (p.life >= p.max){ P.splice(i, 1); continue; }
+      const rise = p.life / p.max;
+      p.vy -= 26 * st.rise * dt * ts;                        // buoyancy
+      p.vx += nz(p.x + p.seed * 40, p.y, t) * 26 * dt * ts;  // turbulence
+      p.vx += (cx - p.x) * (1.2 + rise * 2.2) * dt * ts;     // taper toward a tip
+      p.vx += px * 10 * st.lean * dt * ts;                   // lean toward the cursor
+      p.x += p.vx * dt * ts; p.y += p.vy * dt * ts;
+    }
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "lighter";
+    const flick = .82 + .18 * nz(7, 3, t * 2.2);             // shared flicker
+    const energy = st.dim * surge * flick;
+    const pal = TINTS[st.pal];
+
+    /* the body: stacked soft sprites so the flame has a solid luminous mass
+       (and the eyes have something to sit on) instead of loose sparks.
+       Kept low-alpha and narrow: additive stacking saturates to white fast,
+       and a white marshmallow loses the amber gradient that reads as fire */
+    /* solid saturated body: source-over soft radial layers, NOT additive — additive
+       stacking on a dark room desaturates to smoke-gray, and real fire's body is
+       emission-saturated. Temperature runs white-hot base -> amber -> deep orange. */
+    const bp = st.pal === "cool"
+      ? ["244,242,255", "217,210,255", "185,163,255", "143,122,224", "106,85,184"]
+      : ["255,243,216", "255,196,112", "255,154,60", "240,120,40", "232,90,32"];
+    ctx.globalCompositeOperation = "source-over";
+    for (let i = 0; i < 5; i++){
+      const by = [.905, .87, .82, .76, .70][i], bs = [.13, .15, .17, .13, .09][i];
+      const s = W * bs * (1 + .06 * Math.sin(t * 3 + by * 20));
+      const g = ctx.createRadialGradient(cx, H * by, 0, cx, H * by, s / 2);
+      g.addColorStop(0, `rgba(${bp[i]},${Math.min(1, .88 * energy).toFixed(3)})`);
+      g.addColorStop(.55, `rgba(${bp[i]},${Math.min(1, .52 * energy).toFixed(3)})`);
+      g.addColorStop(1, `rgba(${bp[i]},0)`);
+      ctx.globalAlpha = 1; ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(cx, H * by, s / 2, 0, 7); ctx.fill();
+    }
+    /* white-hot core at the very base, like a real fire's hottest point */
+    ctx.globalCompositeOperation = "lighter";
+    {
+      const s = W * .035;
+      ctx.globalAlpha = Math.min(1, .3 * energy);
+      ctx.drawImage(sprites[pal[0]], cx - s / 2, H * .905 - s / 2, s, s);
+    }
+    for (const p of P){
+      const rise = p.life / p.max;
+      const ti = Math.min(pal.length - 1, Math.floor(rise * pal.length * (st.pal === "cool" ? .8 : 1.15)));
+      const a = (1 - rise) * (rise < .12 ? rise / .12 : 1) * .26 * energy;
+      /* small at birth, growing as it rises: dense bases saturate to white,
+         real flames keep their white to a small core */
+      const s = p.sz * (.55 + rise * 1.35);
+      ctx.globalAlpha = Math.max(0, Math.min(1, a));
+      ctx.drawImage(sprites[pal[ti]], p.x - s / 2, p.y - s / 2, s, s);
+    }
+    /* light pool on the desk, breathing with the flame */
+    const poolY = H * .965, prx = W * .40 * (1 + .06 * (flick - .9)), pry = H * .05;
+    ctx.save(); ctx.translate(cx, poolY); ctx.scale(1, pry / prx);
+    const pg = ctx.createRadialGradient(0, 0, 0, 0, 0, prx);
+    const pc = st.pal === "cool" ? "185,163,255" : "255,166,88";
+    pg.addColorStop(0, `rgba(${pc},${(.42 * energy).toFixed(3)})`);
+    pg.addColorStop(.55, `rgba(${pc},${(.16 * energy).toFixed(3)})`);
+    pg.addColorStop(1, `rgba(${pc},0)`);
+    ctx.globalAlpha = 1; ctx.fillStyle = pg;
+    ctx.beginPath(); ctx.arc(0, 0, prx, 0, 7); ctx.fill(); ctx.restore();
+
+    /* eyes — the difference between a light effect and a being */
+    blinkT += dt;
+    if (blinkT > nextBlink){ blink = .13; blinkT = 0; nextBlink = 2.2 + Math.random() * 4; }
+    if (blink > 0) blink -= dt;
+    const open = Math.max(0, st.eye * (blink > 0 ? .1 : 1));
+    const ex = cx + px * 2.2 * (st.lean ? 1.4 : 1), ey = H * .795 + py * 1.6;
+    const ew = W * .028, eh = H * .020 * open;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    if (eh > .6){
+      ctx.fillStyle = st.pal === "cool" ? "#171226" : "#200f04";
+      for (const s of [-1, 1]){
+        ctx.beginPath();
+        ctx.ellipse(ex + s * W * .045, ey, ew, eh, 0, 0, 7);
+        ctx.fill();
+      }
+      /* a hot glint so the eyes sit IN the light, not on top of it */
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = .5 * open;
+      for (const s of [-1, 1])
+        ctx.drawImage(sprites[pal[0]], ex + s * W * .045 - ew, ey - eh - ew * .6, ew * 2, ew * 2);
+    }
+    ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
+
+    /* spill the flame's light onto the desk props */
+    if (spill) spill.style.opacity = (0.28 + 0.5 * energy * (st.pal === "cool" ? .5 : 1)).toFixed(3);
+
+    /* slow wander — the spirit shifts its perch, it does not bob on a sine */
+    cv.style.transform = reduce ? "" :
+      `translate(${(Math.sin(t * .21) * 6 + Math.sin(t * .077) * 4).toFixed(1)}px,${(Math.sin(t * .16 + 2) * 4).toFixed(1)}px)`;
+  }
+  requestAnimationFrame(frame);
+})();
 </script>
 </body>
 </html>

@@ -148,3 +148,22 @@
   as papercraft, not light — keep every layer a gradient fading to transparent. First flame attempt was blown out (white
   stops too wide + tip gradient clipped at the element top = flat-topped column); tightened stops (tip 22%x26% @52%26%,
   body 44%x52% @50%56%, base 46%x26% @50%80%). Verified: 3.4x zoom idle/thinking/speaking + look_at desktop+phone 1x.
+- 2026-12-13 ~02:3x DRIFT CORE v3 = CANVAS PARTICLE SPIRIT (same mock-up file): Ansar rejected the flame too ("nah
+  still dont like it"); a 4-of-5 multi-select diagnostic locked the real problems: (1) looks cheap/web-demo — CSS
+  gradients read as a demo, needs real volumetric rendering; (2) feels like a logo, not a being — wants character with
+  eyes that react; (3) not actually in the room — should pool light on the desk and tint nearby objects; (4) motion/size/
+  placement wrong (orbit rings, bob, scale). NOT "hate Drift" — the floating-light concept survives, execution changes
+  completely. All CSS flame/orbit/gem markup DELETED (grep-verified zero dead refs); replaced by <canvas id="drift-cv">
+  particle engine (IIFE before </body>): pre-rendered tinted soft radial sprites; BODY = 5 source-over soft radial
+  layers with a temperature gradient (white-hot base -> amber -> deep orange) — source-over because ADDITIVE stacking on
+  a dark room desaturates to smoke-gray (measured: an additive body read as a ghost pillar; getImageData pixel-probe
+  confirmed every layer was drawn, so the fix was blending mode, not alpha); particle crown spawns at H*.74 and rises
+  with buoyancy + layered-sine turbulence + taper-to-center + cursor lean; eyes = dark ellipses at H*.795 that blink
+  (0.13 s every 2.2-6.2 s) and track the pointer, additive glint above; desk light pool ellipse at H*.965 + a
+  .drift-spill div (screen blend) whose opacity is driven per frame = light pooling on the desk and tinting the wood;
+  slow noise wander via cv.style.transform (no sine bob); per-state STATE table (idle/wake/listening/thinking/speaking/
+  summon) with rate/energy/lean/palette (thinking = cool violet body + narrow eyes); dpr capped 2, particle cap 420,
+  document.hidden guard. Canvas 460x560 desktop (left:-230px), 340x420 phone (left:-170px); speech
+  bottom:calc(31%+270px) desktop / +220px phone. LESSONS: judge at 1x — zoom=2 crops the 560px canvas and misleads
+  craft judgment; pixel-probe with getImageData before tuning numbers when a screenshot and expectation disagree.
+  Verified: idle/thinking 1x screenshots + look_at desktop+phone.
