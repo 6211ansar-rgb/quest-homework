@@ -130,3 +130,10 @@
   .base-gbl/.base deleted, and search/recall for drift/ambient/presence/companion/homework all hit from the project
   dir. Also measured: `base -g` does NOT read .base-gbl/.base on this box (exit 2); .base-gbl cwd with no flag reads
   .base-gbl/.base — that cwd is where older decisions live.
+- 2026-12-13 ~01:5x DRIFT CORE IS A CRYSTAL, NOT AN ORB (same mock-up file): Ansar: "better but the core is still an
+  orb." The 52px radial-gradient nucleus is gone. .drift-core is now a hexagonal clip-path gem: conic facet shading lit
+  from top-left, brighter inner table facet (::before, silhouette-aligned), pulsing white-hot heart (::after), slow
+  corespin via the separate `rotate:` property so the breathe scale animation still composes; the glow lives in a --cg
+  var of drop-shadows so state brightness filters keep it (listening = brightness(1.25) var(--cg), thinking = .8/.8,
+  speaking re-declares BOTH corebreathe+corespin). Verified: look_at desktop+phone idle (clean hex gem, no orb read) +
+  all four states in headless Chrome via computed filters + screenshots.
