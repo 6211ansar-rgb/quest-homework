@@ -1211,7 +1211,9 @@ function loopTick(t, frame) {
 renderer.xr.addEventListener('sessionend', () => { laidOut = false; tracker?.stop(); if (S.live.on) toggleWatch(); AI.stopSpeaking(); document.body.classList.remove('in-xr'); refreshLobby(); });
 
 /* ---------------- lobby (2D page) ---------------- */
-async function enterAR() {
+let entering = false;
+async function enterAR() { if (entering) return; entering = true; try { await enterARInner(); } finally { entering = false; } }
+async function enterARInner() {
   if (!AI.getKey()) return say('Pair the AI first (step 1).');
   // ask for the camera now, while the tap still counts (it's refused once the room view is up), but don't wait for it
   const cam = stream ? Promise.resolve(stream) : startCamera(localStorage.getItem('hw.cam') || undefined);
@@ -1243,6 +1245,12 @@ async function enterAR() {
 }
 // installed app (?app): go straight into the room view; the icon tap counts as the user gesture
 if (new URLSearchParams(location.search).has('app')) { if (document.readyState === 'complete') enterAR(); else addEventListener('load', () => enterAR()); }
+// auto-recover: the TWA can launch with the webview HIDDEN (activity never fronted) and the session never
+// starts; also taking the headset off can end the session. Whenever the page becomes visible again with no
+// session up, re-enter — the app should just be there when he puts the headset back on.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !renderer.xr.isPresenting && new URLSearchParams(location.search).has('app')) enterAR();
+});
 function say(t) { $('#msg').textContent = t; }
 function speedCard() {
   const box = $('#speed'); if (!box) return; const m = AI.metrics.slice(-60);
