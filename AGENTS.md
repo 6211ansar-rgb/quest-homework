@@ -198,3 +198,28 @@
   The audit's finding above stays recorded as a KNOWN TRADE-OFF of the noise field (intermittent dim cells at the
   core); do NOT re-add a core patch or any post-approval tweak to a form he picked without his say-so. LESSON: when
   he approves a visual, ship it as-is — fixing an approved form again reads as overdoing it.
+- 2026-12-13 ~03:4x AMBIENT MODE SHIPPED (commit 20ca6b1, pushed; overnight build per his "wake up to a usable app").
+  The panel workspace is retired at boot; the app is now: Drift orb presence + wake-word talk loop + dictation caption.
+  (a) src/ambient.js (NEW): the approved volumetric-orb engine ported byte-for-byte from design/ambient-companion.html
+  (verified by constant-diff: every magic number present in both) onto a 512² CanvasTexture on an additive plane at
+  head+forward*1.05, y-0.30, billboarded to the camera each frame, plus a horizontal light-pool plane below it and a
+  768×192 caption plane above it (smoked-glass pill: amber status line + "you: "/"ember: " dictation lines, ellipsis
+  clipped). STATE table gains asleep{swirl:.5,dim:.55}; wander + flicker + speaking surge as in the mock-up.
+  (b) core.js: AMB gate — asleep, only wakeRe (hey/hi/ok/yo/… ember) passes and strips the phrase; awake, sleepRe
+  (go to sleep / goodnight / bye ember / that's all for now) drops + sleeps; 25 s silence timeout re-sleeps; every
+  utterance while awake captions itself (dictation marker) and the AI reply captions back. startSession no longer shows
+  a panel or speaks a greeting; it captions the sleep hint. onText sets K.gated ('drop' | {t,cmd} | 'consumed') and
+  the body early-returns on 'drop' — WITHOUT that early return a bare "hey ember" fell through to the talk branch and
+  the AI answered the wake word itself (measured, then fixed).
+  (c) voice.js parse rules (above the plan rule): watch/unwatch (watch my page… / stop watching), settings, pair,
+  dock (show/hide menu|dock|buttons) — the only ways panels/dock/tracker come back now. main.js XAPI: startWatch/
+  stopWatch/openSettings/openKey/toggleDock; tracker no longer auto-starts at boot.
+  (d) Verified in my Chrome (?emulate, non-XR fallback path): asleep ignores chatter; "hey ember" -> idle +
+  "listening — talk"; "tell me a fun fact" -> you-caption + thinking + basalt reply captioned; "go to sleep" ->
+  asleep + caption reset; watch on/off; settings/dock open/close; __loopErr null throughout; panels visible 0 at boot.
+  Orb/caption canvases dumped to PNG and looked at; caption pill clean. NOTE: my windowless Chrome does NOT composite
+  the WebGL canvas into screenshots (red 2D test canvas does) — 3D-scene pixel checks here must go through canvas
+  toDataURL dumps, not take_screenshot; on the headset WebGL composites fine.
+  (e) NOT yet verified (needs his eyes / the headset): the orb in passthrough at arm's length, mic wake in a real
+  room, TTS voice (Groq 401s in the keyless test profile), depth/occlusion unchanged. Morning list: headset first
+  look, HD-removal spot-check, coach cards, Classroom OAuth, zip-gesture real hand, panel-glitch repro.
