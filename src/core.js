@@ -41,6 +41,7 @@ export function initCore(X) {
     if (c.type === 'gc') return X.openGc?.(); // Classroom works any time, even mid-plan
     if (c.type === 'gcLesson') return X.openGcLesson?.(c.text);
     if (c.type === 'explain') return c.stop ? stopExplain() : startExplain(); // explain-out-loud works any time too
+    if (c.type === 'recenter') return X.recenter?.(); // bring the panels back in front of me, any time
     if (K.phase === 'start' && (c.type === 'plan' || c.type === 'ask' || c.type === 'lesson')) return planFrom(c.text || c.type);
     if (K.phase === 'start' && c.type === 'yes' && K.plan) return begin();
     if (K.phase === 'start') return AI.speak('First tell me what homework you are doing, like: page 142, questions 5 to 12.'); // before the session starts only plan talk counts

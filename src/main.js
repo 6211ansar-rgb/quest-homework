@@ -1150,7 +1150,7 @@ async function autopilot() { // sitting down: today's plan + the first worksheet
 }
 let laidOut = false;
 const XAPI = {
-  camera, micStream: () => micP, toggleClear: () => toggleClear(), toggleHD: () => toggleHD(), S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
+  camera, micStream: () => micP, toggleClear: () => toggleClear(), toggleHD: () => toggleHD(), recenter: () => layout(true), S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
   clearVisual, setVisual: (v) => { clearVisual(); visual = v; v.userData.t0 = performance.now(); visHolder.add(v); },
   keyVisible: () => keyPanel.visible, toggleKey: () => toggle(keyPanel), checkPanelShow: (v) => checkPanel.show(v),
   tracker: ensureTracker,

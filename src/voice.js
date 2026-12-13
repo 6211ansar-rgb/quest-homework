@@ -78,7 +78,7 @@ export function heardGate(text, recent) {
 /** On-device command parser. Returns {type, ...} or null for chatter. */
 export function parse(raw) {
   const t = (raw || '').toLowerCase().replace(/[^a-z0-9#.,'?\s-]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!t || t.length < 3) return null;
+  if (!t || t.length < 2) return null; // only skip empty/1-char noise — "no" is a real 2-char command (no-rule below); every other rule needs a longer phrase
   if (/\b(help (me )?finish|finish (this|it|the question|the rest)|rest of (it|the steps)|all the (other )?steps|show me (all|the rest))\b/.test(t)) return { type: 'finish' };
   if (/\b(next step|help (me )?with (the )?next|what('?s| is| do i do) next|i'?m stuck|stuck|give me a hint|hint)\b/.test(t)) return { type: 'next' };
   const q = /\b(?:go to|do|skip to|move to|on) (?:number|question|#)\s*(\d+)\b/.exec(t) || /\bquestion (\d+)\b/.exec(t);
@@ -89,6 +89,7 @@ export function parse(raw) {
   if (/\b(clear view|magnif|zoom in|make it clearer|i can'?t read)\b/.test(t)) return { type: 'clear' };
   if (/\b(paper moved|move (the )?writing|set up (the )?paper|redo (the )?paper)\b/.test(t)) return { type: 'paper' };
   if (/\b(erase|clear|remove) (that|it|the writing|the step)\b/.test(t)) return { type: 'erase' };
+  if (/\b(re[- ]?cent(?:re|er)|reset (?:my |the )?panels?|cent(?:re|er) (?:my |the )?panels?|bring (?:my |the |all )?panels? back|bring back (?:my |the |all )?panels?|panels? behind me|where(?:'?s| are| did) (?:my |the )?panels?|(?:my |the )?panels? (?:are |got )?(?:gone|lost|disappeared)|lost my panels?)\b/.test(t)) return { type: 'recenter' };
   if (/\b(classroom|google classroom|my classes)\b/.test(t)) return { type: 'gc' };
   if (/\b(first unit|first item|first lesson|first homework|first one|pull up the lesson|open the lesson|the lesson she)\b/.test(t)) return { type: 'gcLesson' };
   if (/\b(teach me|go through (the |her )?notes|start (the )?lesson|lesson mode)\b/.test(t)) return { type: 'lesson' };
