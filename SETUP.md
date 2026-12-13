@@ -57,7 +57,7 @@ If she didn't post notes, it uses her latest notes for that class and says so, o
 notes in your binder and press **Scan notes**.
 
 ## Using it
-- Poke buttons with a fingertip, or point and pinch from further away.
+- Poke buttons with a pinched fingertip, or point and pinch from further away.
 - Pinch the bar on top of any panel to move it.
 - **Check page**: look at your homework and hold still for 3 seconds. Only wrong answers are listed.
 - **Explain** on a wrong answer: steps, each with its reason, plus a graph, then a question for you.
