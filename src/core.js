@@ -5,7 +5,7 @@ import * as AI from './ai.js';
 import * as GC from './classroom.js';
 import { Book } from './book.js';
 import { Paper } from './paper.js';
-import { Voice } from './voice.js';
+import { Voice, parse } from './voice.js';
 
 export function initCore(X) {
   const { S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place } = X;
@@ -20,17 +20,52 @@ export function initCore(X) {
   const range = () => (K.plan?.questions || []).map(Number).filter((n) => !isNaN(n));
 
   /* ---------------- voice ---------------- */
+  /* ---------------- ambient gate: wake word, sleep window, dictation caption ----------------
+     The app is ambient now: no panels at boot, the orb is the interface. Utterances only act after the
+     wake phrase ("hey ember"); the window stays open 25 s after each utterance and closes on its own or
+     on a sleep phrase. K.gated carries the wake-stripped text to the command/talk dispatch that
+     voice.js fires right after onText. */
+  const AMB = { awake: false, until: 0 };
+  const wakeRe = /\b(hey|hi|ok|okay|yo)?\s*ember\b/i;
+  const sleepRe = /\b(go to sleep|good ?night|bye ember|sleep ember|that'?s all for now)\b/i;
+  const amb = () => X.ambient;
+  function ambState() {
+    if (AI.speaking) return 'speaking';
+    if (voice.state === 'hearing') return 'listening';
+    if (voice.state === 'thinking') return 'thinking';
+    return AMB.awake ? 'idle' : 'asleep';
+  }
+  function syncAmb() { amb()?.setState(ambState()); }
+  function wake() { AMB.awake = true; AMB.until = performance.now() + 25000; amb()?.setState('wake'); amb()?.caption({ status: 'listening — talk' }); syncAmb(); }
+  function sleepNow() { AMB.awake = false; AI.stopSpeaking(); amb()?.caption({ status: 'asleep — say "hey ember"', you: '', ai: '' }); syncAmb(); }
   const voice = new Voice({
-    onState: (s) => { K.voiceState = s; X.dock.dirty = true; startPanel.dirty = true; },
+    onState: (s) => { K.voiceState = s; X.dock.dirty = true; startPanel.dirty = true; syncAmb(); },
     onText: (t, cmd, err) => {
-      K.heard = err ? '' : t; K.heardCmd = !!cmd; K.heardAt = performance.now(); X.dock.dirty = true; startPanel.dirty = true;
+      if (!err && t) {
+        const low = t.toLowerCase();
+        if (!AMB.awake) {
+          if (!wakeRe.test(low)) { K.gated = 'drop'; return; } // asleep: only the wake phrase gets through
+          wake();
+          const rest = t.replace(wakeRe, '').trim();
+          K.gated = rest ? { t: rest, cmd: parse(rest) } : 'drop';
+        } else {
+          if (sleepRe.test(low)) { K.gated = 'drop'; sleepNow(); return; }
+          AMB.until = performance.now() + 25000;
+          amb()?.caption({ you: t });
+          K.gated = { t, cmd };
+        }
+      }
+      const g = K.gated;
+      if (g === 'drop') return; // wake-only phrase (or asleep chatter): nothing downstream runs
+      const gt = g && g.t ? g.t : t, gc = g && g.cmd !== undefined ? g.cmd : cmd;
+      K.heard = err ? '' : gt; K.heardCmd = !!gc; K.heardAt = performance.now(); X.dock.dirty = true; startPanel.dirty = true;
       // a question is waiting for his answer: whatever he says is the answer (not a command)
-      if (!err && t && K.lesson?.waiting && (!cmd || cmd.type === 'plan' || cmd.type === 'ask')) { K.heardCmd = true; lessonAnswer(t); }
-      else if (!err && t && K.explain?.waiting && (!cmd || (!cmd.stop && cmd.type !== 'clear'))) { K.heardCmd = true; K.explain.lastSpoken = t; explainAnswer(t); } // explain-out-loud: while it waits, her words ARE the answer
-      else if (!err && t && !cmd && K.phase === 'start') { K.heardCmd = true; talkTo(t); } // unrecognised words at the start are a conversation, not a failed plan
+      if (!err && gt && K.lesson?.waiting && (!gc || gc.type === 'plan' || gc.type === 'ask')) { K.heardCmd = true; K.gated = 'consumed'; lessonAnswer(gt); }
+      else if (!err && gt && K.explain?.waiting && (!gc || (!gc.stop && gc.type !== 'clear'))) { K.heardCmd = true; K.explain.lastSpoken = gt; K.gated = 'consumed'; explainAnswer(gt); } // explain-out-loud: while it waits, her words ARE the answer
+      else if (!err && gt && !gc && K.phase === 'start') { K.heardCmd = true; K.gated = 'consumed'; talkTo(gt); } // unrecognised words at the start are a conversation, not a failed plan
     },
-    onCommand: (cmd) => command(cmd),
-    onTalk: (t) => talkTo(t),
+    onCommand: (cmd) => { const g = K.gated; K.gated = null; if (g === 'drop' || g === 'consumed') return; if (!AMB.awake) return; command(g && g.cmd !== undefined ? g.cmd : cmd); },
+    onTalk: (t) => { const g = K.gated; K.gated = null; if (g === 'drop' || g === 'consumed') return; if (!AMB.awake) return; talkTo(g && g.t ? g.t : t); },
   });
   function command(c) {
     click(1500);
@@ -41,6 +76,11 @@ export function initCore(X) {
     if (c.type === 'gcLesson') return X.openGcLesson?.(c.text);
     if (c.type === 'explain') return c.stop ? stopExplain() : startExplain(); // explain-out-loud works any time too
     if (c.type === 'recenter') return X.recenter?.(); // bring the panels back in front of me, any time
+    if (c.type === 'watch') return X.startWatch?.(); // watch mode is opt-in now: the paper-watcher never auto-fires
+    if (c.type === 'unwatch') return X.stopWatch?.();
+    if (c.type === 'settings') return X.openSettings?.();
+    if (c.type === 'pair') return X.openKey?.();
+    if (c.type === 'dock') return X.toggleDock?.();
     if (K.phase === 'start' && (c.type === 'plan' || c.type === 'ask' || c.type === 'lesson')) return planFrom(c.text || c.type);
     if (K.phase === 'start' && c.type === 'yes' && K.plan) return begin();
     if (K.phase === 'start') return AI.speak('First tell me what homework you are doing, like: page 142, questions 5 to 12.'); // before the session starts only plan talk counts
@@ -72,7 +112,8 @@ export function initCore(X) {
     if (K.lesson?.waiting) return lessonAnswer(t);
     if (/book|worksheet|on screen|online|pdf|textbook/i.test(t)) K.bookTold = t.slice(0, 80); // he answered the book question
     K.heardCmd = true; X.dock.dirty = true;
-    try { const r = await AI.talk(chatCtx(), t); console.info('[talk]', JSON.stringify(r)); if (r.say) AI.speak(r.say); if (r.act && K.phase !== 'start') command(actCmd(r.act)); } // at the start the words alone carry the conversation
+    amb()?.caption({ status: 'thinking' });
+    try { const r = await AI.talk(chatCtx(), t); console.info('[talk]', JSON.stringify(r)); if (r.say) { amb()?.caption({ ai: r.say }); AI.speak(r.say); } if (r.act && K.phase !== 'start') command(actCmd(r.act)); } // at the start the words alone carry the conversation
     catch (e) { K.voiceErr = e.message; X.dock.dirty = true; }
   }
 
@@ -483,10 +524,12 @@ export function initCore(X) {
       if (r) { click(r === 'done' ? 1900 : 1500); questionPanel.dirty = true; if (r === 'done') { AI.speak('Page locked. Three corners is all I need.'); const f = K.q.pending; K.q.pending = null; f?.(); } }
     }
     if (K.phase === 'work' && now - lastQ > 500) { lastQ = now; refreshQuestion(false); }
+    if (AMB.awake && !AI.speaking && performance.now() > AMB.until) sleepNow(); // the window closes on its own
+    syncAmb();
   }
 
   return {
-    voice, book, paper, layoutCore, tick, command, startSession() { K.phase = 'start'; startPanel.show(true); X.checkPanelShow(false); voice.start(X.micStream?.() || null).then(() => { K.greeted = true; if (!voice.muted) AI.speak('Hey — ready to do some homework? Tell me what you are working on.'); }).catch((e) => { K.voiceState = 'off'; K.heard = ''; K.voiceErr = e.name === 'NotAllowedError' ? 'Mic blocked. Close the app and reopen it.' : 'Mic: ' + (e.message || e.name || 'error'); }); dirtyAll(); },
+    voice, book, paper, layoutCore, tick, command, startSession() { K.phase = 'start'; X.checkPanelShow(false); amb()?.caption({ status: 'asleep — say "hey ember"' }); voice.start(X.micStream?.() || null).then(() => { K.greeted = true; syncAmb(); }).catch((e) => { K.voiceState = 'off'; K.heard = ''; K.voiceErr = e.name === 'NotAllowedError' ? 'Mic blocked. Close the app and reopen it.' : 'Mic: ' + (e.message || e.name || 'error'); }); dirtyAll(); }, // ambient boot: no panel, no greeting — the orb and its caption are the whole interface
     panels: { startPanel, notesPanel, assignPanel, questionPanel, lessonPanel, subjectPanel },
     nextStep, startLesson, planFrom, begin, refreshQuestion, explainHerWay, subjectHelp, startCalibration,
     startExplain, stopExplain, explainAnswer,

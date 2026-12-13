@@ -8,6 +8,7 @@ import { Tracker } from './tracker.js';
 import { initCore } from './core.js';
 import { parse as parseVoice } from './voice.js';
 import { ZipGesture } from './gesture.js';
+import { Ambient } from './ambient.js';
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -646,8 +647,8 @@ function layout(force) {
   if (force) panels.forEach((p) => { p.t0 = performance.now(); p.dirty = true; });
 }
 function toggle(p) { p.show(!p.visible); if (p === keyPanel && p.visible) workPanel.show(false); dock.dirty = true; }
-[keyPanel, gcPanel, exPanel, livePanel, modelPanel, planPanel, workPanel, practicePanel, boardPanel, settingsPanel, reportPanel].forEach((p) => p.show(false));
-if (S.key.text) keyPanel.show(true);
+[keyPanel, gcPanel, exPanel, livePanel, modelPanel, planPanel, workPanel, practicePanel, boardPanel, settingsPanel, reportPanel, checkPanel, dock].forEach((p) => p.show(false));
+// ambient: nothing opens at boot — panels (pairing included) open on request via voice "settings"/"pair"
 
 /* ---------------- flows ---------------- */
 /* ---------------- the background tracker (on-device line finding + crop-only AI) ---------------- */
@@ -1058,11 +1059,18 @@ async function autopilot() { // sitting down: today's plan + the first worksheet
   dirtyAll();
 }
 let laidOut = false;
+const amb = new Ambient(scene); window.__amb = amb; // the AI's spatial body: no panels, the orb is the interface
 const XAPI = {
   camera, micStream: () => micP, toggleClear: () => toggleClear(), recenter: () => layout(true), S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
   clearVisual, setVisual: (v) => { clearVisual(); visual = v; v.userData.t0 = performance.now(); visHolder.add(v); },
   keyVisible: () => keyPanel.visible, toggleKey: () => toggle(keyPanel), checkPanelShow: (v) => checkPanel.show(v),
   tracker: ensureTracker,
+  ambient: amb,
+  startWatch: () => { ensureTracker().start(); S.status = 'watching your page — say "stop watching" to end'; dirtyAll(); },
+  stopWatch: () => { tracker?.stop(); S.status = ''; dirtyAll(); },
+  openSettings: () => { settingsPanel.show(true); dirtyAll(); },
+  openKey: () => { keyPanel.show(true); dirtyAll(); },
+  toggleDock: () => { dock.show(!dock.visible); dirtyAll(); },
   openQuiz: () => { if (!practicePanel.visible) side(practicePanel); if (!S.prac.quiz && !S.prac.busy) startQuiz(); },
   openReport: () => { reportPanel.show(true); }, pointText: () => S.pointAt?.text || null,
   openGc: () => { [planPanel, gcPanel, practicePanel].forEach((q) => q.show(false)); gcPanel.show(true); if (!S.gc.list.length) loadGc(); dirtyAll(); },
@@ -1091,7 +1099,7 @@ renderer.setAnimationLoop((t, frame) => {
 function loopTick(t, frame) {
   if (renderer.xr.isPresenting && frame) {
     lastPose = frame.getViewerPose(renderer.xr.getReferenceSpace()) || lastPose;
-    if (lastPose && !laidOut) { layout(true); laidOut = true; ensureTracker().start(); core.startSession(); S.stats.t0 ||= Date.now(); }
+    if (lastPose && !laidOut) { layout(true); laidOut = true; core.startSession(); S.stats.t0 ||= Date.now(); panels.forEach((p) => p.show(false)); amb.placeFromPose(lastPose, camera); } // ambient boot: panels stay closed, the paper-watcher stays off until he asks
   }
   if (renderer.xr.isPresenting && lastPose) zip.feed(XAPI.fingertip(), lastPose.transform.position, lastPose.transform.orientation, t);
   // point-to-ask: a fingertip hovering over a written line scopes "explain this" to that line
@@ -1105,6 +1113,8 @@ function loopTick(t, frame) {
     } else if (S.pointAt) { S.pointAt = null; dock.dirty = true; } }
   pointHiTick();
   core.tick(t);
+  amb.tick(t, camera);
+  if (!renderer.xr.isPresenting && !amb.placed && t > 1200) amb.placeAt(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)); // non-XR preview (lobby/test): put the presence in front of the default camera
   for (const p of panels) { p.tick(t); p.shimmer(p.visible ? p.shimmerRect : null); }
   // panels that measured their content grow or shrink (canvas px -> metres)
   for (const p of panels) if (p.wantH) { const m = Math.min(1.0, Math.max(p.minH || 0.2, p.wantH / 1600)); if (Math.abs(m - p.hM) > 0.02) p.resize(m); p.wantH = 0; }

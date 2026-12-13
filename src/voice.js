@@ -89,6 +89,11 @@ export function parse(raw) {
   if (/\b(paper moved|move (the )?writing|set up (the )?paper|redo (the )?paper)\b/.test(t)) return { type: 'paper' };
   if (/\b(erase|clear|remove) (that|it|the writing|the step)\b/.test(t)) return { type: 'erase' };
   if (/\b(re[- ]?cent(?:re|er)|reset (?:my |the )?panels?|cent(?:re|er) (?:my |the )?panels?|bring (?:my |the |all )?panels? back|bring back (?:my |the |all )?panels?|panels? behind me|where(?:'?s| are| did) (?:my |the )?panels?|(?:my |the )?panels? (?:are |got )?(?:gone|lost|disappeared)|lost my panels?)\b/.test(t)) return { type: 'recenter' };
+  if (/\b(watch my (page|work|hand|hands)|watch me|keep an eye (on|at) my|start watching)\b/.test(t)) return { type: 'watch' };
+  if (/\b(stop watching|done watching|stop watching (my|me))\b/.test(t)) return { type: 'unwatch' };
+  if (/\b(settings|preferences|change (the )?(look|theme|voice)|voice settings)\b/.test(t)) return { type: 'settings' };
+  if (/\b(pair (the )?ai|add (the )?api key|pairing)\b/.test(t)) return { type: 'pair' };
+  if (/\b(show (the )?(dock|menu|buttons)|open (the )?(dock|menu)|hide (the )?(dock|menu))\b/.test(t)) return { type: 'dock' };
   if (/\b(classroom|google classroom|my classes)\b/.test(t)) return { type: 'gc' };
   if (/\b(first unit|first item|first lesson|first homework|first one|pull up the lesson|open the lesson|the lesson she)\b/.test(t)) return { type: 'gcLesson' };
   if (/\b(teach me|go through (the |her )?notes|start (the )?lesson|lesson mode)\b/.test(t)) return { type: 'lesson' };
