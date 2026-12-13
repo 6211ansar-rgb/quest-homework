@@ -193,3 +193,8 @@
   (pre-fix the dim cells measured 130-180). LESSON: a noise-modulated emission field needs an explicit luminance
   floor wherever the eye expects the hottest point; verify intermittent defects with a time-series probe, not one
   screenshot (the defect appears in ~half of captures, which is why single-shot verification missed it).
+  REVERTED (Ansar, 02:57): "you overdid it... revert back to the one I originally said was fine" — the hot-core patch
+  read as overdone. design/ambient-companion.html is back to 080521d bytes (git checkout, zero diff), commit follows.
+  The audit's finding above stays recorded as a KNOWN TRADE-OFF of the noise field (intermittent dim cells at the
+  core); do NOT re-add a core patch or any post-approval tweak to a form he picked without his say-so. LESSON: when
+  he approves a visual, ship it as-is — fixing an approved form again reads as overdoing it.
