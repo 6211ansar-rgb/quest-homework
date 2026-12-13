@@ -121,3 +121,12 @@
   core brightens, ripple rings; thinking = hue shifts violet, orbits slow, core dims; speaking = fast ripple + pulse).
   Perch/Halo kept as switchable alternatives. Verified desktop+phone (phone: presence moved to top:34% so the orbits
   clear the header chip) + all four states clicked through in headless Chrome.
+- 2026-12-13 ~01:5x BASE WORKSPACE GOTCHA (measured): base's workspace tier = a folder containing `.base/` (made by
+  `base scaffold`); this repo was never scaffolded, so EVERY workspace-scoped base command run from the project
+  (decision log/search/recall) exits 1 SILENTLY with zero output and writes nothing. That is why the Drift decision
+  first logged from the .base-gbl cwd was invisible to project-cwd probes. Fixed: `base scaffold` in the repo (creates
+  .base/base.toml + domains.toml; `.base/` now gitignored like .base-ast/), decision re-logged there (slug
+  quest-homework.ambient-homework-ai-presence-form-is-drift-floating-light-form-upgraded-from), the stray copy in
+  .base-gbl/.base deleted, and search/recall for drift/ambient/presence/companion/homework all hit from the project
+  dir. Also measured: `base -g` does NOT read .base-gbl/.base on this box (exit 2); .base-gbl cwd with no flag reads
+  .base-gbl/.base — that cwd is where older decisions live.

@@ -10,5 +10,6 @@ test/boxes.jpg
 test/shots-live/
 test/shots2/
 .base-ast/
+.base/
 test/speed/
 test/core/
