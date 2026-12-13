@@ -167,3 +167,18 @@
   bottom:calc(31%+270px) desktop / +220px phone. LESSONS: judge at 1x — zoom=2 crops the 560px canvas and misleads
   craft judgment; pixel-probe with getImageData before tuning numbers when a screenshot and expectation disagree.
   Verified: idle/thinking 1x screenshots + look_at desktop+phone.
+- 2026-12-13 ~02:4x DRIFT CORE v4 = VOLUMETRIC ORB (same mock-up file, commit 080521d pushed): Ansar rejected the
+  particle spirit with eyes ("looks freaky i dont like it one bit.. the orb was better tham this"); a 4-of-5 symptom
+  multi-select + his pick locked "Orb + volumetric" = keep the orb look, add real volumetric rendering. The flame/particle/
+  eyes engine was REPLACED by a per-pixel ray-marched volumetric shell: an offscreen canvas (~168px, upscaled) where every
+  pixel ray-marches the sphere front-to-back (14 samples), accumulating emission = density^2 * .10 with a z-twisted swirl
+  noise field (angle = z*2.2 + nsl*.3 so bands become a churn), color mixed white->amber->deep-orange by a slow second
+  field and limb-brightened (1 + 1.6*r^6); drawn over a smooth radial body gradient (white core -> amber -> deep rim,
+  alphas .55/.45/.32/.18 * energy) + fresnel rim ring + 26 orbiting motes + the kept desk light pool and .drift-spill.
+  Tuning lessons measured: discrete blobs on a sphere can NEVER tile evenly (ribbon, then disco-ball mottling — both
+  failed); coherent phase-locked sampling clumps into ribbons; per-blob random noise offsets make salt-and-pepper;
+  only a continuous per-pixel field reads as a volume. Additive stacking blew the core to a white sun until body+shell
+  alphas were cut ~40%. State swirl speed rides an accumulator (nsl += dt*ts*st.swirl) so thinking slows the churn
+  without phase jumps. Speech caption moved above the orb (bottom:calc(31%+330px) desktop / +260px phone). Test trap:
+  the 1200ms auto-play can START after your stop() — wait ~1.6s inside the evaluate before parking a state.
+  Verified: idle/thinking 1x screenshots + look_at desktop+phone; base decision logged (slug ...drift-as-a-volumetric-orb).
