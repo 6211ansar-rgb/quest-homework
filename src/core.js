@@ -26,7 +26,7 @@ export function initCore(X) {
       K.heard = err ? '' : t; K.heardCmd = !!cmd; K.heardAt = performance.now(); X.dock.dirty = true; startPanel.dirty = true;
       // a question is waiting for his answer: whatever he says is the answer (not a command)
       if (!err && t && K.lesson?.waiting && (!cmd || cmd.type === 'plan' || cmd.type === 'ask')) { K.heardCmd = true; lessonAnswer(t); }
-      else if (!err && t && K.explain?.waiting && (!cmd || (!cmd.stop && cmd.type !== 'hd' && cmd.type !== 'clear'))) { K.heardCmd = true; K.explain.lastSpoken = t; explainAnswer(t); } // explain-out-loud: while it waits, her words ARE the answer
+      else if (!err && t && K.explain?.waiting && (!cmd || (!cmd.stop && cmd.type !== 'clear'))) { K.heardCmd = true; K.explain.lastSpoken = t; explainAnswer(t); } // explain-out-loud: while it waits, her words ARE the answer
       else if (!err && t && !cmd && K.phase === 'start') { K.heardCmd = true; talkTo(t); } // unrecognised words at the start are a conversation, not a failed plan
     },
     onCommand: (cmd) => command(cmd),
@@ -34,7 +34,6 @@ export function initCore(X) {
   });
   function command(c) {
     click(1500);
-    if (c.type === 'hd') return X.toggleHD?.();
     if (c.type === 'clear') return X.toggleClear?.();
     if (c.type === 'quiz') return X.openQuiz?.(); // practice works without a session: the weak-spot list is its own thing
     if (c.type === 'report') return X.openReport?.(); // the session report works any time, even mid-plan
@@ -52,7 +51,6 @@ export function initCore(X) {
       case 'question': K.q.override = String(c.n); return refreshQuestion(true);
       case 'nextQuestion': { const r = range(), i = r.indexOf(+K.q.n); K.q.override = String(r[Math.min(r.length - 1, i + 1)] ?? ''); return refreshQuestion(true); }
       case 'clear': return X.toggleClear?.();
-      case 'hd': return X.toggleHD?.();
       case 'paper': return startCalibration();
       case 'erase': paper.erase(); K.q.why = ''; return (questionPanel.dirty = true);
       case 'lesson': return startLesson();

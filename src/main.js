@@ -46,36 +46,6 @@ async function startCamera(deviceId) {
   localStorage.setItem('hw.cam', stream.getVideoTracks()[0]?.getSettings().deviceId || '');
   return stream;
 }
-/* HD room view: the passthrough cameras' own feed, opened at launch (same window as mic/cam) because
-   getUserMedia hangs once the immersive session is up. Outward-facing pair = stereo passthrough. */
-let hdPre = null;
-function openHdStreams() {
-  hdPre ||= (async () => {
-    try {
-      const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
-      const out = devs.filter((d) => /back|outward/i.test(d.label));
-      const pick = (out.length >= 2 ? out : devs).slice(0, 2);
-      const eyes = [];
-      for (const d of pick) {
-        // getUserMedia can PEND (not reject) while a previous session still holds the camera
-        // (reload mid-session, fast relaunch) — race a timeout and retry so HD self-heals.
-        const grab = () => Promise.race([
-          navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: { ideal: 1728 }, height: { ideal: 1728 } }, audio: false }),
-          new Promise((_, rej) => setTimeout(() => rej(new Error('cam-timeout')), 6000)),
-        ]).catch(() => null);
-        let st = await grab();
-        for (let a = 0; !st && a < 2; a++) { await new Promise((r) => setTimeout(r, 2500)); st = await grab(); }
-        if (!st) continue;
-        const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, srcObject: st });
-        v.play().catch(() => {});
-        eyes.push({ v, st });
-      }
-      window.__hdDbg = () => ({ labels: devs.map((d) => d.label), picked: pick.map((d) => d.label), sizes: eyes.map((e) => e.v.videoWidth + 'x' + e.v.videoHeight), vids: eyes.map((e) => e.v), meshes: () => hd.eyes.map((e) => ({ vis: e.mesh.visible, layers: e.mesh.layers.mask, pos: e.mesh.position.toArray().map((n) => +n.toFixed(2)) })), st: () => ({ on: hd.on, ticks: hd.ticks | 0, poses: hd.poses.length, lp: !!lastPose, vpos: lastPose ? [lastPose.transform.position.x, lastPose.transform.position.y, lastPose.transform.position.z].map((n) => +n.toFixed(2)) : null, vt: hd.eyes.map((e) => e.v.currentTime) }) });
-      return eyes;
-    } catch { return []; }
-  })();
-  return hdPre;
-}
 window.__hwDbg = () => ({ camOk: !!window.__camOk, micOk: !!window.__micOk, camErr: window.__camErr || null, micErr: window.__micErr || null, hasStream: !!stream, videoW: video.videoWidth, videoReady: video.readyState, camSaved: localStorage.getItem('hw.cam') || '', dockN: dock ? dock.group.getWorldDirection(new THREE.Vector3()).toArray().map((v) => +v.toFixed(3)) : null, dockP: dock ? dock.group.position.toArray().map((v) => +v.toFixed(3)) : null, camP: camera.position.toArray().map((v) => +v.toFixed(3)), camQ: camera.quaternion.toArray().map((v) => +v.toFixed(3)) });
 let fakeImg = null;
 async function fakeCam() { // test mode: a photo of a homework page as the camera (?fakecam=work picks test/work.jpg)
@@ -142,7 +112,6 @@ const dock = mk({ w: 0.66, h: 0.24, render(ctx, p) {
     ['plan', 'Week plan', () => side(planPanel), { px: 26 }],
     ['gc', 'Classroom', () => { side(gcPanel); if (gcPanel.visible && !S.gc.list.length) loadGc(); }, { px: 26 }],
     ['prac', 'Practice', () => side(practicePanel), { px: 26 }],
-    ['hd', hd.on ? 'HD off' : 'HD view', () => toggleHD(), { px: 26, kind: hd.on ? 'primary' : 'normal' }],
     ['re', 'Recenter', () => layout(true), { px: 26 }],
     ['set', 'Settings', () => toggle(settingsPanel), { px: 26 }],
   ]);
@@ -642,66 +611,6 @@ function toggleClear(v = !clear.g.visible) {
   }
 }
 
-/* ---------- HD view: the outward cameras' own sharp picture fills your sight (mono by default; stereo behind hw.hdStereo) ----------
-   Each frame is placed in the room where the head was when the frame was captured (pose history), so turning
-   your head never drags the picture along. hd.delay is the camera latency (tunable while wearing it). */
-const hd = { on: false, delay: +(localStorage.getItem('hw.hdDelay') || 70), poses: [], eyes: [] };
-async function toggleHD(v = !hd.on) {
-  hd.on = v; dock.dirty = true; localStorage.setItem('hw.hd', v ? '1' : '0');
-  if (!v) { hd.eyes.forEach((e) => { e.mesh.visible = false; e.bmesh.visible = false; }); hdBar.show(false); return; }
-  if (!hd.eyes.length) {
-    const pre = await openHdStreams(); // launched at boot: no getUserMedia inside the session
-    // ONLY the outward cameras: the launch camera exists to read pages, it is not a room view,
-    // and feeding it to an eye made one side stare through the wrong lens.
-    const srcs = pre.slice(0, 2).map((e) => e.v);
-    // Stereo needs a verified left/right order, so it stays behind a flag until his eyes confirm it.
-    const stereo = localStorage.getItem('hw.hdStereo') === '1' && srcs.length > 1;
-    for (let i = 0; i < srcs.length && (stereo || i === 0); i++) {
-      const v = srcs[i];
-      const tex = new THREE.VideoTexture(v); tex.colorSpace = THREE.SRGBColorSpace;
-      // sharp sampling: no mipmaps, linear filtering, max anisotropy — the old default trilinear+mips
-      // softened the 1280² feed into "extremely low quality" next to the system passthrough (Ansar 2026-12-12)
-      tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
-      tex.anisotropy = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1;
-      // a curved screen 1.3 m away covering the camera's ~ 90° view
-      const geo = new THREE.SphereGeometry(1.3, 64, 48, Math.PI * 1.25, Math.PI * 0.5, Math.PI * 0.27, Math.PI * 0.46); geo.scale(-1, 1, 1);
-      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, depthWrite: false })); mesh.renderOrder = -1;
-      // blur surround: the same feed at 96 px stretched over a 240°×83° shell behind the sharp patch, so the
-      // room fills the whole lens and the patch has no black edges — the old "little box in front of my eyes"
-      const bc = document.createElement('canvas'); bc.width = bc.height = 96;
-      const bctx = bc.getContext('2d');
-      const btex = new THREE.CanvasTexture(bc); btex.colorSpace = THREE.SRGBColorSpace; btex.minFilter = THREE.LinearFilter; btex.generateMipmaps = false;
-      const bgeo = new THREE.SphereGeometry(1.34, 48, 32, Math.PI * 1.15, Math.PI * 0.7, Math.PI * 0.18, Math.PI * 0.64); bgeo.scale(-1, 1, 1);
-      const bmesh = new THREE.Mesh(bgeo, new THREE.MeshBasicMaterial({ map: btex, side: THREE.DoubleSide, depthWrite: false, transparent: true, opacity: 0.92 }));
-      bmesh.renderOrder = -2; scene.add(bmesh);
-      if (stereo) { mesh.layers.set(i === 0 ? 1 : 2); bmesh.layers.set(i === 0 ? 1 : 2); } // left camera -> left eye, right camera -> right eye
-      scene.add(mesh); hd.eyes.push({ mesh, v, tex, last: -1, bc, bctx, btex, bmesh });
-    }
-  }
-  hd.eyes.forEach((e) => { e.mesh.visible = true; e.bmesh.visible = true; }); hdBar.show(true);
-  hdBar.group.position.copy(dock.group.position); hdBar.group.quaternion.copy(dock.group.quaternion); hdBar.group.translateY(0.17);
-}
-function hdTick(now) {
-  hd.ticks = (hd.ticks | 0) + 1;
-  if (!lastPose) return; const t = lastPose.transform;
-  hd.poses.push({ now, p: new THREE.Vector3(t.position.x, t.position.y, t.position.z), q: new THREE.Quaternion(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w) });
-  while (hd.poses.length > 90) hd.poses.shift();
-  if (!hd.on) return;
-  for (const e of hd.eyes) {
-    const ft = e.v.currentTime; if (ft === e.last) continue; e.last = ft; // only move when a new camera frame arrives
-    const want = now - hd.delay; let best = hd.poses[0]; for (const x of hd.poses) if (Math.abs(x.now - want) < Math.abs(best.now - want)) best = x;
-    e.mesh.position.copy(best.p); e.mesh.quaternion.copy(best.q);
-    e.bmesh.position.copy(best.p); e.bmesh.quaternion.copy(best.q);
-    if ((hd.ticks & 3) === 0) { e.bctx.drawImage(e.v, 0, 0, 96, 96); e.btex.needsUpdate = true; } // blur feed refresh ~18 Hz
-  }
-}
-const hdBar = mk({ w: 0.5, h: 0.085, title: '', render(ctx, p) {
-  p.button('hdl', 20, 22, 190, 92, '‹ Earlier', () => { hd.delay = Math.max(0, hd.delay - 10); localStorage.setItem('hw.hdDelay', hd.delay); hdBar.dirty = true; }, { px: 26 });
-  ctx.font = font(26, 600); ctx.fillStyle = C.dim; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(`${hd.delay} ms`, 300, 68); ctx.textAlign = 'left';
-  p.button('hdr', 390, 22, 190, 92, 'Later ›', () => { hd.delay = Math.min(200, hd.delay + 10); localStorage.setItem('hw.hdDelay', hd.delay); hdBar.dirty = true; }, { px: 26 });
-  p.button('hdx', p.W - 210, 22, 190, 92, 'HD off', () => toggleHD(false), { px: 26 });
-} });
-hdBar.show(false);
 
 /* ---------------- layout ---------------- */
 const visHolder = new THREE.Group(); scene.add(visHolder);
@@ -1150,7 +1059,7 @@ async function autopilot() { // sitting down: today's plan + the first worksheet
 }
 let laidOut = false;
 const XAPI = {
-  camera, micStream: () => micP, toggleClear: () => toggleClear(), toggleHD: () => toggleHD(), recenter: () => layout(true), S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
+  camera, micStream: () => micP, toggleClear: () => toggleClear(), recenter: () => layout(true), S, mk, C, font, para, rrect, wrap, click, dirtyAll, scene, V, video, buildVisual, visHolder, loadImg, place, dock, fmtDate, onCheck, openExplain, onAsk,
   clearVisual, setVisual: (v) => { clearVisual(); visual = v; v.userData.t0 = performance.now(); visHolder.add(v); },
   keyVisible: () => keyPanel.visible, toggleKey: () => toggle(keyPanel), checkPanelShow: (v) => checkPanel.show(v),
   tracker: ensureTracker,
@@ -1180,8 +1089,6 @@ renderer.setAnimationLoop((t, frame) => {
   try { loopTick(t, frame); } catch (e) { window.__loopErr = String((e && e.stack) || e).slice(0, 500); }
 });
 function loopTick(t, frame) {
-  { const xc = renderer.xr.getCamera(); if (xc.cameras?.length === 2) { xc.cameras[0].layers.enable(1); xc.cameras[1].layers.enable(2); } }
-  hdTick(t);
   if (renderer.xr.isPresenting && frame) {
     lastPose = frame.getViewerPose(renderer.xr.getReferenceSpace()) || lastPose;
     if (lastPose && !laidOut) { layout(true); laidOut = true; ensureTracker().start(); core.startSession(); S.stats.t0 ||= Date.now(); }
@@ -1223,10 +1130,6 @@ async function enterARInner() {
   micP ||= navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   micP.catch((e) => { window.__micErr = (e.name || 'Error') + ': ' + e.message; });
   micP.then(() => { window.__micOk = 1; }, () => {});
-  // the good room feed, opened in the same pre-session window — with a capped head start: the session
-  // grabs the cameras the moment it starts, so waiting a beat here is what lets the HD feed win the race;
-  // openHdStreams' own retries keep working after the session is up if the cameras were still held.
-  await Promise.race([openHdStreams().catch(() => []), new Promise((r) => setTimeout(r, 5000))]);
   // depth-sensing (optional): if the session grants it, three.js r181 auto-renders a real-depth occlusion
   // mesh (WebXRDepthSensing) BEFORE the scene, so real hands/furniture hide the panels — the fix for "my hand
   // passes through the menus". Optional = graceful: not granted -> session proceeds exactly as before. Quest 3
@@ -1238,11 +1141,6 @@ async function enterARInner() {
   document.body.classList.add('in-xr');
   window.__xrSession = session; // debug hook: environmentBlendMode says whether the system composites passthrough
   window.__pc = AI.pc; // debug hook: {up, url, checked} — which PC-AI endpoint the probe won
-  // HD view is the room view ONLY when the system does not composite its own passthrough: if the session
-  // reports alpha-blend, the system view beats our camera patch (sharper, zero latency) so HD stays off
-  // unless he explicitly turned it on. 'opaque' = no passthrough at all, HD is the only room view.
-  const blend = session.environmentBlendMode, hdPref = localStorage.getItem('hw.hd');
-  if (hdPref === '1' || (hdPref === null && blend === 'opaque')) openHdStreams().then((e) => { if (e.length && !hd.on) toggleHD(true); });
   if (GC.getClientId() && !GC.signedIn() && localStorage.getItem('hw.gcOk')) { say('Signing in to Classroom…'); GC.signIn().catch(() => {}); } // only once it has worked before
   // camera after the room view: it can't start while the headset's loading screen is up
   cam.catch((e) => { window.__camErr = e.name + ': ' + e.message; AI.speak('I cannot use the camera yet. ' + e.message); });
