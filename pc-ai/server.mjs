@@ -12,8 +12,10 @@
 //                       the local/tunnel side is trusted without it. pc-ai/certs/ holds the tailscale-
 //                       issued LE cert (Chromium-trusted) — unused by funnel, kept for a future
 //                       tailnet-only https path.
-// Models the app uses: qwen2.5vl:7b (vision), jarvis-heavy (reasoning), qwen3:4b-instruct (fast).
-// Groq stays the fallback in src/ai.js when this server is unreachable OR says 503.
+// Models the app uses: 'basalt' (the assistant's resident multimodal model — the primary lane since
+// 2026-12-12 ~18:5x; text AND vision, no quota, no VRAM guard). Ollama models (qwen2.5vl:7b,
+// jarvis-heavy, qwen3:4b-instruct) stay reachable by name with the VRAM guard below.
+// Groq stays the LAST-RESORT fallback in src/ai.js when this server is unreachable OR says 503.
 //
 // VRAM guard (measured 2026-12-12): the desktop already holds ~15.4 of 16 GB on the 4070 Ti SUPER,
 // so a model that spills into shared memory degenerates and Ollama aborts with "token repeat limit
@@ -41,6 +43,28 @@ const CERT_DIR = path.join(HERE, 'certs');
 const CERT = path.join(CERT_DIR, TLS_DOMAIN + '.crt');
 const KEY = path.join(CERT_DIR, TLS_DOMAIN + '.key');
 const OLLAMA = process.env.PC_AI_OLLAMA || 'http://127.0.0.1:11434';
+// basalt lane (2026-12-12 ~18:5x): the assistant's own inference server (Qwen4-35B-A3B, multimodal,
+// 163k ctx, always resident in VRAM). The Quest's homework AI is an isolated lane on it: requests
+// named 'basalt' are forwarded OpenAI-shape as-is — no VRAM guard (already loaded), no ctx cap,
+// no quota. If basalt is down, answer 503 and the app drops to Groq (last resort, per Ansar).
+const BASALT = process.env.PC_AI_BASALT || 'http://127.0.0.1:8090';
+let basaltModel = null; // resolved from /v1/models on first use
+async function getBasaltModel() {
+  if (basaltModel) return basaltModel;
+  const r = await fetch(BASALT + '/v1/models', { signal: AbortSignal.timeout(3000) });
+  const j = await r.json();
+  basaltModel = j?.data?.[0]?.id || 'basalt';
+  return basaltModel;
+}
+let cachedBasalt = { up: false };
+const refreshBasalt = async () => {
+  try {
+    const r = await fetch(BASALT + '/health', { signal: AbortSignal.timeout(2000) });
+    const j = await r.json();
+    cachedBasalt = { up: !!(j && (j.loaded || j.status === 'ok')), model: j?.model || '' };
+  } catch { cachedBasalt = { up: false }; }
+};
+refreshBasalt(); setInterval(refreshBasalt, 30000);
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'Content-Type, x-pc-token',
@@ -83,13 +107,37 @@ const route = async (req, res, pub) => {
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
   // the funnel side is the open internet: only callers carrying the shared token get in
   if (pub && req.headers['x-pc-token'] !== TOKEN) return send(401, { error: { message: 'missing or bad x-pc-token' } });
-  if (req.url === '/health') return send(200, { ok: true, ollama: OLLAMA, freeGB: +cachedFree.toFixed(1) });
+  if (req.url === '/health') return send(200, { ok: true, ollama: OLLAMA, freeGB: +cachedFree.toFixed(1), basalt: cachedBasalt });
   if (req.method === 'POST' && req.url === '/v1/chat/completions') {
     let body = '';
     for await (const c of req) body += c;
     let openai;
     try { openai = JSON.parse(body); } catch { return send(400, { error: { message: 'bad json' } }); }
     const model = openai.model || '';
+    if (model === 'basalt' || model === 'auto') {
+      // isolated lane on the assistant's resident model: forward OpenAI shape as-is (basalt speaks it
+      // natively, streaming included). No VRAM guard — it is already loaded. Down => 503 => app uses Groq.
+      try {
+        const bm = await getBasaltModel();
+        const r = await fetch(BASALT + '/v1/chat/completions', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...openai, model: bm }),
+        });
+        if (!r.ok) { const t = await r.text(); return send(502, { error: { message: 'basalt ' + r.status + ': ' + t.slice(0, 300) } }); }
+        if (!openai.stream) {
+          const j = await r.json();
+          res.writeHead(200, { 'Content-Type': 'application/json', ...CORS });
+          return res.end(JSON.stringify(j));
+        }
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', ...CORS });
+        const dec = new TextDecoder();
+        for await (const chunk of r.body) res.write(dec.decode(chunk, { stream: true }));
+        res.end();
+        return;
+      } catch (e) {
+        return send(503, { error: { message: 'basalt lane unavailable: ' + e.message + ' — the app falls back to the cloud AI' } });
+      }
+    }
     const need = NEED[model] ?? 8;
     const free = freeGB();
     if (free >= 0 && free < need) {

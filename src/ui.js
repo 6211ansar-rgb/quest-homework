@@ -508,7 +508,10 @@ export class Input {
     if (tip && thumb && knuckle) {
       const tp = tip.getWorldPosition(new THREE.Vector3()), th = thumb.getWorldPosition(new THREE.Vector3()), kn = knuckle.getWorldPosition(new THREE.Vector3());
       const d = tp.distanceTo(th);
-      s.pinch = s.pinch ? d < 0.035 : d < 0.018; // hysteresis
+      // hysteresis, loosened 2026-12-12 ~18:5x: 18 mm never fired on Ansar's hand tracking
+      // ("panels are still not grabbable with my hand"). 28 mm close / 50 mm hold catches a real
+      // pinch without flicker; accidental pinches only matter while a target is under the ray.
+      s.pinch = s.pinch ? d < 0.05 : d < 0.028;
       // shoulder-anchored ray like the Quest system pointer
       const side = i === 0 ? -1 : 1, right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion()));
       const shoulder = head.clone().add(new THREE.Vector3(0, -0.18, 0)).addScaledVector(right, 0.17 * (hand.userData.handedness === 'left' ? -1 : hand.userData.handedness === 'right' ? 1 : side));
@@ -554,9 +557,42 @@ export class Input {
           const p = h.object.userData.panel, c = p.toCanvas(h.point), r = p.hit(c.x, c.y);
           if (r) { target = { p, r, c, mode: 'ray' }; hitPoint = h.point; }
         }
+        // forgiving far-grab (2026-12-12 ~18:5x, Ansar: "panels are still not grabbable with my hand"):
+        // a ray that passes NEAR a panel counts even when the triangle test misses (grazing angles,
+        // jittery tracking). Point roughly at it, pinch, and it is yours from up to 4 m. Tolerance
+        // GROWS with distance (measured: 3 cm outside a 0.66 m panel = 150 px, so a fixed 70 px
+        // margin rejected real far grabs); the CLOSEST matching panel wins, never one behind it.
+        if (!target) {
+          let best = null;
+          for (const p of vis) {
+            const n = new THREE.Vector3(0, 0, 1).applyQuaternion(p.mesh.getWorldQuaternion(new THREE.Quaternion()));
+            const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(n, p.mesh.getWorldPosition(new THREE.Vector3()));
+            const hit = this.ray.ray.intersectPlane(pl, new THREE.Vector3());
+            if (!hit) continue;
+            const dist = hit.distanceTo(src.ray.o);
+            if (dist < 0.25 || dist > 4) continue;
+            const c = p.toCanvas(hit);
+            const tol = (0.04 + dist * 0.025) * (p.H / (p.hM || 0.3)); // px: 4 cm near, ~11 cm at 3 m
+            if (c.x > -tol && c.y > -tol && c.x < p.W + tol && c.y < p.H + tol && (!best || dist < best.dist)) {
+              best = { p, c, hit, dist };
+            }
+          }
+          if (best) {
+            target = { p: best.p, r: best.p.hit(Math.min(Math.max(best.c.x, 0), best.p.W), Math.min(Math.max(best.c.y, 0), best.p.H)) || { id: '__body' }, c: best.c, mode: 'ray' };
+            hitPoint = best.hit;
+          }
+        }
       }
-      // dragging a panel: pinch+ray moves it at live ray distance (arm out = away, arm in = close: real depth),
-      // or a pinched finger on the body carries it (direct grab — "I can't just reach out and grab them")
+      // dragging a panel (rewritten 2026-12-12 ~18:5x — Ansar: "when i pinch to grab them from a far
+      // they fling very far away from me and i cannot pull them closer"):
+      //   poke mode = a pinched finger ON the body carries it (direct grab, unchanged);
+      //   ray mode  = the panel sticks to the pointing hand at a FIXED distance along the ray.
+      // The old code clamped the live hit distance to 0.35-1.6 m every frame while the offset was
+      // measured at the true (often farther) hit point, so the first frame teleported the panel up
+      // to ~1 m (the "fling"), and its plane-through-panel-position math made depth self-referential
+      // (pulling the hand in barely changed the hit distance, so panels "would not come closer").
+      // Now: grab once, no clamp mid-drag, panel follows the hand rigidly — arm in pulls it closer,
+      // arm out pushes it away, wrist swings it. Release = it stops dead (no inertia fling).
       if (s.drag) {
         const p = s.drag.panel;
         if (s.drag.mode === 'poke') {
@@ -566,12 +602,8 @@ export class Input {
           p.group.position.copy(s.drag.p0).add(src.pinchPt.clone().sub(s.drag.start));
         } else {
           if (!src.pinch) { this.release(i); continue; }
-          this.ray.set(src.ray.o, src.ray.d);
-          const n = this.camera.getWorldDirection(new THREE.Vector3()).negate();
-          const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(n, p.group.position);
-          const hit = this.ray.ray.intersectPlane(pl, new THREE.Vector3());
-          if (hit) s.drag.dist = THREE.MathUtils.clamp(hit.distanceTo(src.ray.o), 0.35, 1.6);
-          p.group.position.lerp(src.ray.o.clone().addScaledVector(src.ray.d, s.drag.dist).add(s.drag.offset), 0.6);
+          const anchor = src.ray.o.clone().addScaledVector(src.ray.d, s.drag.dist);
+          p.group.position.lerp(anchor.add(s.drag.offset), 0.45);
         }
         const head = new THREE.Vector3(); this.camera.getWorldPosition(head);
         p.group.lookAt(head.x, p.group.position.y, head.z);
@@ -618,7 +650,13 @@ export class Input {
           if (target.mode === 'poke') {
             s.drag = { panel: p, mode: 'poke', start: src.pinchPt.clone(), p0: p.group.position.clone() };
           } else {
-            s.drag = { panel: p, mode: 'ray', offset: p.group.position.clone().sub(hitPoint), dist: hitPoint.distanceTo(src.ray.o) };
+            // hand-anchored grab: clamp the distance ONCE (0.3-3 m) and measure the offset from that
+            // clamped anchor, so the first drag frame lands exactly where the panel already is —
+            // zero teleport, however far away it was grabbed from.
+            const raw = hitPoint.distanceTo(src.ray.o);
+            const dist = THREE.MathUtils.clamp(raw, 0.3, 3.0);
+            const anchor = src.ray.o.clone().addScaledVector(src.ray.d, dist);
+            s.drag = { panel: p, mode: 'ray', offset: p.group.position.clone().sub(anchor), dist };
           }
           p.dragging = true; p.dirty = true; click(900);
         } else if (target.r.onPress) {

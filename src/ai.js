@@ -19,7 +19,12 @@ const PC_CANDIDATES = ['http://127.0.0.1:8790', 'https://birbs-world.platypus-pr
 const pcToken = () => localStorage.getItem('hw.pctoken') || '';
 const pcHeaders = () => (pcToken() ? { 'x-pc-token': pcToken() } : {});
 export const pc = { up: false, url: localStorage.getItem('hw.pcUrl') || '', checked: 0 };
-const PC_BY_VALUE = { [MODELS.vision]: 'qwen2.5vl:7b', [MODELS.reason]: 'jarvis-heavy', [MODELS.fast]: 'qwen3:4b-instruct' };
+// 2026-12-12 ~18:5x: the PC lane is now basalt — the assistant's own resident model (multimodal,
+// 163k ctx, already in VRAM, zero extra cost, no quota). Ansar: Groq was "very very inefficient and
+// slow", and he won't be prompting the assistant mid-homework, so the homework brain IS the
+// assistant's brain in an isolated lane on the same resident model. The Ollama models stay
+// reachable by name; Groq stays the last-resort fallback (502/503/network drop, below).
+const PC_BY_VALUE = { [MODELS.vision]: 'basalt', [MODELS.reason]: 'basalt', [MODELS.fast]: 'basalt' };
 export async function probePC() {
   pc.checked = Date.now();
   const tryUrl = async (u) => {
