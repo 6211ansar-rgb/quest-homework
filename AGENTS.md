@@ -137,3 +137,14 @@
   var of drop-shadows so state brightness filters keep it (listening = brightness(1.25) var(--cg), thinking = .8/.8,
   speaking re-declares BOTH corebreathe+corespin). Verified: look_at desktop+phone idle (clean hex gem, no orb read) +
   all four states in headless Chrome via computed filters + screenshots.
+- 2026-12-13 ~02:2x FLAME CORE REPLACES THE GEM (same mock-up file): Ansar: "No, I still don't like it." A 3.4x zoom
+  inspection in headless Chrome exposed the real flaw: the hex gem rendered as FLAT PAPER-CRAFT — hard clip-path edges,
+  matte fills, wireframe orbit ellipses — an illustration of a crystal, not light. Fix = make everything luminous:
+  .drift-core is now a living flame (three soft radial gradients — tip wisp, amber body, white-hot base pool — every
+  layer fades to transparent; no clip-path, no spin), irregular flameflick keyframes (skew+scale flicker), blurred hot
+  heart at the flame base, rising ember on ::after; .drift-shell circular rim deleted entirely (it kept re-suggesting a
+  bubble); orbits got blur(.7px)+glow box-shadow so they read as light trails; state rules: listening brightness 1.25,
+  thinking dim .8/.8 + flick 4.6s + violet, speaking flick .9s + ripple. LESSON: hard clip-path edges + matte fills read
+  as papercraft, not light — keep every layer a gradient fading to transparent. First flame attempt was blown out (white
+  stops too wide + tip gradient clipped at the element top = flat-topped column); tightened stops (tip 22%x26% @52%26%,
+  body 44%x52% @50%56%, base 46%x26% @50%80%). Verified: 3.4x zoom idle/thinking/speaking + look_at desktop+phone 1x.

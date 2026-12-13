@@ -144,7 +144,8 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 @keyframes tailsway{0%,100%{transform:rotate(-4deg) scaleY(1)}50%{transform:rotate(5deg) scaleY(1.12)}}
 /* two tilted orbit planes carrying glowing motes — structure so it reads as a body, not a sphere */
 .orbit{position:absolute;left:50%;top:50%;border-radius:50%;
-  border:1px solid color-mix(in srgb, var(--glow) 26%, transparent);pointer-events:none}
+  border:1px solid color-mix(in srgb, var(--glow) 26%, transparent);pointer-events:none;
+  filter:blur(.7px);box-shadow:0 0 7px color-mix(in srgb, var(--glow) 16%, transparent)}
 .orbit.o1{width:132px;height:132px;margin:-66px 0 0 -66px;transform:rotateX(66deg);animation:planespin 9s linear infinite}
 .orbit.o2{width:168px;height:168px;margin:-84px 0 0 -84px;transform:rotateX(60deg) rotateZ(48deg);
   border-color:color-mix(in srgb, var(--glow) 15%, transparent);animation:planespin 15s linear infinite reverse}
@@ -158,40 +159,37 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .orbit.o2 .mote{--R:84px}
 .mote.m2{animation-delay:-4.5s}
 .mote.m3{animation-delay:-6s;width:5px;height:5px;opacity:.8}
-/* atmosphere rim around the nucleus */
-.drift-shell{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;
-  border:1px solid color-mix(in srgb, var(--glow) 45%, transparent);
-  box-shadow:inset 0 0 18px color-mix(in srgb, var(--glow) 30%, transparent);
-  animation:shellpulse 3.8s ease-in-out infinite;pointer-events:none}
-@keyframes shellpulse{0%,100%{transform:scale(1);opacity:.7}50%{transform:scale(1.06);opacity:1}}
-/* faceted crystal core — a tumbling gem heart with lit facets, not an orb */
-.drift-core{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;
-  clip-path:polygon(50% 0%,93% 25%,93% 75%,50% 100%,7% 75%,7% 25%);
-  --cg:drop-shadow(0 0 13px color-mix(in srgb, var(--glow) 55%, transparent))
-       drop-shadow(0 0 44px color-mix(in srgb, var(--glow) 20%, transparent));
-  background:conic-gradient(from 290deg at 50% 46%,
-    #fffdf4 0deg 50deg,
-    color-mix(in srgb, var(--glow) 90%, #fff) 50deg 95deg,
-    color-mix(in srgb, var(--glow) 70%, #fff) 95deg 150deg,
-    color-mix(in srgb, var(--glow) 55%, #000) 150deg 205deg,
-    color-mix(in srgb, var(--glow) 38%, #000) 205deg 255deg,
-    color-mix(in srgb, var(--glow) 75%, #fff) 255deg 310deg,
-    #fffdf4 310deg 360deg);
+/* living flame core — soft volumetric light: hot base pool, flickering body, rising ember.
+   No hard edges, no spin, no ball or gem silhouette: it reads as light, not an object */
+.drift-core{position:absolute;left:50%;top:50%;width:64px;height:92px;margin:-56px 0 0 -32px;
+  --cg:drop-shadow(0 0 16px color-mix(in srgb, var(--glow) 55%, transparent))
+       drop-shadow(0 0 52px color-mix(in srgb, var(--glow) 22%, transparent));
+  background:
+    radial-gradient(ellipse 22% 26% at 52% 26%, color-mix(in srgb, var(--glow) 65%, #fff) 0%, transparent 68%),
+    radial-gradient(ellipse 44% 52% at 50% 56%, color-mix(in srgb, var(--glow) 80%, #fff) 0%,
+      color-mix(in srgb, var(--glow) 92%, transparent) 38%, transparent 72%),
+    radial-gradient(ellipse 46% 26% at 50% 80%, #fffdf4 0%, color-mix(in srgb, var(--glow) 95%, #fff) 30%,
+      transparent 68%);
   filter:var(--cg);
-  animation:corebreathe 3.2s ease-in-out infinite, corespin 17s linear infinite}
-/* inner table facet — a scaled copy of the silhouette, brighter, so the gem reads cut not painted */
-.drift-core::before{content:"";position:absolute;inset:20%;
-  clip-path:polygon(50% 0%,93% 25%,93% 75%,50% 100%,7% 75%,7% 25%);
-  background:linear-gradient(135deg, #ffffffd9 0%, color-mix(in srgb, var(--glow) 88%, #fff) 45%,
-    color-mix(in srgb, var(--glow) 50%, transparent) 100%);
-  opacity:.8}
-/* the heart: a small white-hot point pulsing inside the crystal */
-.drift-core::after{content:"";position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px;
-  background:radial-gradient(circle, #fff 0%, color-mix(in srgb, var(--glow) 92%, #fff) 52%, transparent 78%);
-  filter:blur(.6px);animation:heartpulse 2.4s ease-in-out infinite}
-@keyframes corespin{from{rotate:0deg}to{rotate:360deg}}
-@keyframes heartpulse{0%,100%{transform:scale(.8);opacity:.75}50%{transform:scale(1.15);opacity:1}}
-@keyframes corebreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+  animation:flameflick 2.6s ease-in-out infinite}
+/* the hot heart sits low in the flame like a real fire's base, pulsing softly */
+.drift-core::before{content:"";position:absolute;left:50%;top:72%;width:24px;height:24px;margin:-12px;border-radius:50%;
+  background:radial-gradient(circle, #fff 0%, color-mix(in srgb, var(--glow) 92%, #fff) 45%, transparent 75%);
+  filter:blur(2px);animation:heartpulse 1.9s ease-in-out infinite}
+/* an ember breaking off and rising — the form is never still */
+.drift-core::after{content:"";position:absolute;left:55%;top:34%;width:4px;height:4px;border-radius:50%;
+  background:color-mix(in srgb, var(--glow) 90%, #fff);
+  box-shadow:0 0 8px 2px color-mix(in srgb, var(--glow) 55%, transparent);
+  animation:emberrise 3.4s ease-in infinite}
+@keyframes flameflick{0%,100%{transform:scale(1) skewX(0deg);opacity:.96}
+  18%{transform:scale(1.05,.97) skewX(1.6deg);opacity:1}
+  34%{transform:scale(.97,1.06) skewX(-1.4deg);opacity:.92}
+  52%{transform:scale(1.03,1) skewX(.8deg);opacity:.98}
+  70%{transform:scale(.98,1.04) skewX(-1.8deg);opacity:.93}
+  86%{transform:scale(1.04,.98) skewX(1.2deg);opacity:1}}
+@keyframes heartpulse{0%,100%{transform:scale(.85);opacity:.8}50%{transform:scale(1.12);opacity:1}}
+@keyframes emberrise{0%{transform:translate(0,16px);opacity:0}16%{opacity:.95}
+  100%{transform:translate(7px,-52px);opacity:0}}
 /* state ripple */
 .drift-ring{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;
   border:1px solid color-mix(in srgb, var(--glow) 40%, transparent);opacity:0;transform:scale(.6);pointer-events:none}
@@ -210,8 +208,8 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .stage[data-state="listening"] .orbit{animation-duration:4.5s}
 .stage[data-state="listening"] .drift-core{filter:brightness(1.25) var(--cg)}
 .stage[data-state="thinking"] .orbit{animation-duration:16s}
-.stage[data-state="thinking"] .drift-core{filter:brightness(.8) saturate(.8) var(--cg)}
-.stage[data-state="speaking"] .drift-core{animation:corebreathe 1s ease-in-out infinite, corespin 17s linear infinite}
+.stage[data-state="thinking"] .drift-core{filter:brightness(.8) saturate(.8) var(--cg);animation-duration:4.6s}
+.stage[data-state="speaking"] .drift-core{animation:flameflick .9s ease-in-out infinite}
 .stage[data-state="speaking"] .drift-aura{animation-duration:1.6s}
 
 /* --- variant: HALO (minimal ring on the desk) --- */
@@ -410,7 +408,7 @@ header .sub{font-size:12px;color:var(--ink-dim);margin-top:3px}
       <div class="orbit o1"><i class="mote m1"></i><i class="mote m2"></i></div>
       <div class="orbit o2"><i class="mote m3"></i></div>
       <div class="drift-ring"></div>
-      <div class="drift-shell"></div>
+
       <div class="drift-core"></div>
       <i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i>
     </div>
