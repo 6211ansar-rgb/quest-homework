@@ -1227,7 +1227,11 @@ async function enterARInner() {
   // grabs the cameras the moment it starts, so waiting a beat here is what lets the HD feed win the race;
   // openHdStreams' own retries keep working after the session is up if the cameras were still held.
   await Promise.race([openHdStreams().catch(() => []), new Promise((r) => setTimeout(r, 5000))]);
-  const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }).catch((e) => { say('Could not start AR: ' + e.message); return null; });
+  // depth-sensing (optional): if the session grants it, three.js r181 auto-renders a real-depth occlusion
+  // mesh (WebXRDepthSensing) BEFORE the scene, so real hands/furniture hide the panels — the fix for "my hand
+  // passes through the menus". Optional = graceful: not granted -> session proceeds exactly as before. Quest 3
+  // grants it in-browser; the TWA grant is the one unverified piece (probe session.enabledFeatures on-device).
+  const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'depth-sensing'], depthSensing: { usagePreference: ['gpu-optimized', 'cpu-optimized'], dataFormatPreference: ['float32', 'luminance-alpha'] } }).catch((e) => { say('Could not start AR: ' + e.message); return null; });
   if (!session) return;
   renderer.xr.setReferenceSpaceType('local-floor');
   try { await renderer.xr.setSession(session); } catch (e) { session.end().catch(() => {}); return say('Could not start the 3D view: ' + e.message); }
