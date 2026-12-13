@@ -669,7 +669,8 @@ setTimeout(() => { if (!userTouched) play(); }, 1200);
         for (let z = zmax; z > -zmax; z -= step){
           const ang = z * 2.2 + nsl * .3;                 /* twist: bands become a swirl */
           const ca2 = Math.cos(ang), sa2 = Math.sin(ang);
-          const dens = .5 + .5 * nz((xx * ca2 - yy * sa2) * 260, (xx * sa2 + yy * ca2) * 260, nsl * 1.1);
+          const dens = .5 + .5 * nz((xx * ca2 - yy * sa2) * 260, (xx * sa2 + yy * ca2) * 260, nsl * 1.1)
+                     + .25 * Math.exp(-r2 * 6);   /* core floor: noise dips must never open a hole at the center */
           const e = dens * dens * .10;         /* emission per sample */
           const mixv = .5 + .5 * nz(xx * 70, yy * 70, nsl * .6);
           const cr = c0[0] + (c1[0] - c0[0]) * mixv;
@@ -692,6 +693,19 @@ setTimeout(() => { if (!userTouched) play(); }, 1200);
     vctx.putImageData(img, 0, 0);
     ctx.globalAlpha = 1;
     ctx.drawImage(vol, cx - R * 1.2, cy - R * 1.2, R * 2.4, R * 2.4);
+    /* 3.5 hot core: an additive white-hot gradient so the center stays the
+           brightest point of the orb even when the noise field dips — without
+           it the shell goes transparent at density holes and the core reads
+           as a dark pupil inside the light (measured: lum ~150 vs ring ~230) */
+    {
+      const cr0 = R * (.52 + .03 * Math.sin(t * 2.3));
+      const hg = ctx.createRadialGradient(cx, cy, 0, cx, cy, cr0);
+      hg.addColorStop(0, `rgba(255,252,244,${Math.min(1, .62 * energy).toFixed(3)})`);
+      hg.addColorStop(.45, `rgba(255,236,196,${Math.min(1, .34 * energy).toFixed(3)})`);
+      hg.addColorStop(1, `rgba(255,214,150,0)`);
+      ctx.globalAlpha = 1; ctx.fillStyle = hg;
+      ctx.beginPath(); ctx.arc(cx, cy, cr0, 0, 7); ctx.fill();
+    }
     /* 4. fresnel rim: a bright silhouette edge so it reads as a glass shell */
     {
       const rc = cool ? "217,210,255" : "255,227,176";

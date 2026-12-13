@@ -182,3 +182,14 @@
   without phase jumps. Speech caption moved above the orb (bottom:calc(31%+330px) desktop / +260px phone). Test trap:
   the 1200ms auto-play can START after your stop() — wait ~1.6s inside the evaluate before parking a state.
   Verified: idle/thinking 1x screenshots + look_at desktop+phone; base decision logged (slug ...drift-as-a-volumetric-orb).
+  Follow-up (second-opinion audit, same night): the audit caught an INTERMITTENT DARK HOLE at the core — a dark pupil
+  inside the light orb. Mechanism: at the orb center the swirl's rotated sample coords collapse to zero, so density
+  there is nz(0,0,nsl*1.1), which oscillates in time; when it dips, e = dens^2*.10 -> 0, the shell alpha goes
+  transparent and only the dim body gradient (~150 lum) shows against the ~230 lum ring. Fix = (1) additive hot-core
+  gradient (R*.52 breathing, alpha .62*energy white -> .34 amber -> 0) drawn after the shell so the center is always
+  the brightest point, and (2) a radial density floor (+.25*exp(-r2*6)) inside the march so the volume never goes
+  fully transparent at the center. Verified with a TIME-SERIES in-page luminance probe (40 samples x 120 ms per
+  state): center min lum 250 idle / 236 thinking vs ring 162-201 — center never dips below the ring anymore
+  (pre-fix the dim cells measured 130-180). LESSON: a noise-modulated emission field needs an explicit luminance
+  floor wherever the eye expects the hottest point; verify intermittent defects with a time-series probe, not one
+  screenshot (the defect appears in ~half of captures, which is why single-shot verification missed it).
