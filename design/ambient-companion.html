@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Homework Desk — ambient direction mock-up</title>
+<style>
+/* ============================================================
+   HOMEWORK DESK — AMBIENT DIRECTION MOCK-UP  (v1, 2026-12-13)
+   One self-contained page. React by talking back in the chat:
+   click any part of it and comment on it there.
+   ============================================================ */
+:root{
+  --bg0:#0a0d13; --bg1:#141a26;
+  --desk0:#241b12; --desk1:#3e2f20;
+  --ink:#ece7db; --ink-dim:#a29a8d; --ink-faint:#6e675e;
+  --ai:#ffb46b; --ai-core:#ffe3bb; --ai-think:#b9a3ff;
+  --glass:rgba(17,21,30,.58); --glass-rim:rgba(255,255,255,.09);
+  --mono:ui-monospace,'Cascadia Code',Consolas,'Courier New',monospace;
+  --sans:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',sans-serif;
+  --px:0; --py:0; /* cursor parallax, -1..1 */
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{
+  background:var(--bg0); color:var(--ink); font-family:var(--sans);
+  overflow:hidden; -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit;color:inherit;background:none;border:none;cursor:pointer}
+
+/* ---------------- the room (simulated passthrough) ---------------- */
+.room{position:fixed;inset:0;z-index:0;background:
+  radial-gradient(1100px 640px at 80% 12%, rgba(122,158,255,.055), transparent 62%),
+  radial-gradient(820px 560px at 20% 26%, rgba(255,176,92,.10), transparent 60%),
+  linear-gradient(180deg, var(--bg0) 0%, var(--bg1) 52%, #0b0e14 100%);
+}
+.window{position:fixed;top:6vh;right:7vw;z-index:1;width:15vw;height:26vh;min-width:150px;min-height:120px;
+  border:1px solid rgba(150,175,230,.14);border-radius:6px;
+  background:linear-gradient(160deg, rgba(130,160,225,.10), rgba(90,110,170,.03) 55%, rgba(60,75,120,.06));
+  box-shadow:0 0 60px rgba(120,150,220,.07), inset 0 0 30px rgba(120,150,220,.05);
+}
+.window::before,.window::after{content:"";position:absolute;background:rgba(150,175,230,.12)}
+.window::before{left:50%;top:0;bottom:0;width:1px}
+.window::after{top:50%;left:0;right:0;height:1px}
+.desk{position:fixed;left:0;right:0;bottom:0;height:33%;z-index:2;
+  background:linear-gradient(180deg, var(--desk1) 0%, #33261a 34%, var(--desk0) 100%);
+  box-shadow:inset 0 26px 50px rgba(0,0,0,.42);
+}
+.desk::before{content:"";position:absolute;inset:0;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 140px, rgba(0,0,0,.10) 140px 142px),
+    repeating-linear-gradient(90deg, transparent 0 61px, rgba(255,214,160,.028) 61px 63px);
+  mix-blend-mode:multiply;
+}
+.desk::after{content:"";position:absolute;left:0;right:0;top:0;height:2px;
+  background:linear-gradient(90deg, transparent, rgba(255,196,120,.22) 30%, rgba(255,196,120,.10) 70%, transparent);
+}
+.lamp-pool{position:fixed;left:4vw;bottom:2vh;z-index:3;width:34vw;height:22vh;pointer-events:none;
+  background:radial-gradient(50% 60% at 42% 30%, rgba(255,180,100,.16), transparent 70%);
+  filter:blur(6px);
+}
+.props{position:fixed;bottom:24vh;left:0;right:0;height:0;z-index:4;pointer-events:none}
+.prop{position:absolute;border-radius:4px}
+.prop.laptop{left:12vw;bottom:0;width:15vw;height:9vh;min-width:120px;min-height:56px;
+  background:linear-gradient(180deg,#1b202b,#12151d);border:1px solid rgba(255,255,255,.05);
+  border-radius:6px 6px 2px 2px;box-shadow:0 14px 30px rgba(0,0,0,.5)}
+.prop.book{right:14vw;bottom:0;width:9vw;height:3.4vh;min-width:80px;
+  background:linear-gradient(180deg,#4a3226,#33221a);border-radius:3px;
+  box-shadow:0 10px 22px rgba(0,0,0,.45), inset 0 2px 0 rgba(255,220,170,.10)}
+.prop.book::after{content:"";position:absolute;left:6%;right:6%;top:-0.9vh;height:1vh;
+  background:linear-gradient(180deg,#3d4a3a,#2a352a);border-radius:2px}
+.dust{position:fixed;z-index:5;width:3px;height:3px;border-radius:50%;background:rgba(255,210,150,.5);
+  filter:blur(.5px);pointer-events:none;animation:dust 14s linear infinite}
+@keyframes dust{
+  0%{transform:translate(0,0);opacity:0}
+  12%{opacity:.5} 80%{opacity:.35}
+  100%{transform:translate(6vw,-26vh);opacity:0}
+}
+.vignette{position:fixed;inset:0;z-index:6;pointer-events:none;
+  background:radial-gradient(120% 90% at 50% 42%, transparent 55%, rgba(0,0,0,.5) 100%)}
+
+/* ---------------- stage + presence states ---------------- */
+.stage{position:fixed;inset:0;z-index:7;--glow:var(--ai)}
+.stage[data-state="wake"]     {--glow:#fff0d8}
+.stage[data-state="listening"]{--glow:#ffd9a0}
+.stage[data-state="thinking"] {--glow:var(--ai-think)}
+.stage[data-state="speaking"] {--glow:#ffc37e}
+
+.presence{position:absolute;display:none;pointer-events:none}
+.presence.on{display:block}
+
+/* --- variant: PERCH (desk buddy) --- */
+.presence.perch{left:57%;bottom:27%;transform:translateX(-50%)}
+.perch-pool{position:absolute;left:50%;bottom:-14px;transform:translateX(-50%);
+  width:190px;height:44px;border-radius:50%;
+  background:radial-gradient(50% 50% at 50% 50%, color-mix(in srgb, var(--glow) 34%, transparent), transparent 72%);
+  filter:blur(7px);transition:background .5s}
+.perch-body{position:relative;width:96px;height:86px;
+  border-radius:48% 52% 54% 46% / 62% 60% 40% 38%;
+  background:radial-gradient(60% 55% at 42% 34%,
+    color-mix(in srgb, var(--glow) 92%, #fff) 0%,
+    color-mix(in srgb, var(--glow) 68%, #7a4a18) 46%,
+    color-mix(in srgb, var(--glow) 26%, #241505) 100%);
+  box-shadow:0 0 34px 6px color-mix(in srgb, var(--glow) 40%, transparent),
+             0 0 110px 34px color-mix(in srgb, var(--glow) 14%, transparent),
+             inset 0 -10px 18px rgba(0,0,0,.35);
+  animation:breathe 3.6s ease-in-out infinite;transition:background .5s, box-shadow .5s}
+.perch-ear{position:absolute;top:-9px;width:22px;height:24px;
+  background:radial-gradient(60% 60% at 50% 70%, color-mix(in srgb, var(--glow) 80%, #7a4a18), color-mix(in srgb, var(--glow) 30%, #241505));
+  border-radius:60% 60% 40% 40%}
+.perch-ear.l{left:14px;transform:rotate(-14deg)}
+.perch-ear.r{right:14px;transform:rotate(14deg)}
+.perch-eye{position:absolute;top:34px;width:11px;height:15px;border-radius:50%;
+  background:#160f06;box-shadow:inset 0 0 3px rgba(255,220,160,.5);
+  animation:blink 5.2s infinite;
+  transform:translate(calc(var(--px)*2.4px), calc(var(--py)*1.8px))}
+.perch-eye.l{left:26px}.perch-eye.r{right:26px;animation-delay:.15s}
+.perch-mouth{position:absolute;left:50%;top:58px;transform:translateX(-50%);
+  width:14px;height:7px;border-radius:0 0 10px 10px;background:#160f06;opacity:.85}
+@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.035,.985)}}
+@keyframes blink{0%,94%,100%{transform:scaleY(1)}96%,98%{transform:scaleY(.08)}}
+.stage[data-state="listening"] .perch-body{animation:breathe 1.6s ease-in-out infinite}
+.stage[data-state="listening"] .perch-eye{height:18px;width:12px}
+.stage[data-state="thinking"] .perch-eye{transform:translate(calc(var(--px)*2.4px), calc(var(--py)*1.8px - 3px))}
+.stage[data-state="speaking"] .perch-mouth{animation:talk .34s ease-in-out infinite}
+@keyframes talk{0%,100%{transform:translateX(-50%) scaleY(.5)}50%{transform:translateX(-50%) scaleY(1.5)}}
+
+/* --- variant: DRIFT (floating wisp) --- */
+.presence.drift{left:50%;top:24%;transform:translate(-50%,0)}
+.drift-float{animation:floaty 5.4s ease-in-out infinite;
+  transform:translate(calc(var(--px)*7px), calc(var(--py)*5px))}
+@keyframes floaty{0%,100%{margin-top:0}50%{margin-top:-13px}}
+.orb-core{position:relative;width:66px;height:66px;border-radius:50%;
+  background:radial-gradient(circle at 36% 32%,
+    #fff6e8 0%, color-mix(in srgb, var(--glow) 90%, #fff) 26%,
+    color-mix(in srgb, var(--glow) 62%, transparent) 62%, transparent 78%);
+  box-shadow:0 0 38px 10px color-mix(in srgb, var(--glow) 42%, transparent),
+             0 0 130px 46px color-mix(in srgb, var(--glow) 13%, transparent);
+  transition:background .5s, box-shadow .5s}
+.orb-ring{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px 0 0 -60px;
+  border-radius:50%;border:1px solid color-mix(in srgb, var(--glow) 40%, transparent);
+  opacity:0;transform:scale(.6)}
+.orb-dot{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;
+  background:color-mix(in srgb, var(--glow) 90%, #fff);
+  box-shadow:0 0 8px 2px color-mix(in srgb, var(--glow) 60%, transparent);
+  animation:orbit 6.5s linear infinite}
+.orb-dot.d2{animation-duration:9.5s;animation-delay:-3s;width:4px;height:4px;opacity:.7}
+@keyframes orbit{
+  from{transform:rotate(0deg) translateX(56px) rotate(0deg)}
+  to{transform:rotate(360deg) translateX(56px) rotate(-360deg)}
+}
+.stage[data-state="listening"] .orb-ring{animation:ringout 1.5s ease-out infinite}
+.stage[data-state="speaking"] .orb-ring{animation:ringout 1.1s ease-out infinite}
+@keyframes ringout{0%{opacity:.75;transform:scale(.55)}100%{opacity:0;transform:scale(1.5)}}
+.stage[data-state="thinking"] .orb-dot{animation-duration:14s}
+
+/* --- variant: HALO (minimal ring on the desk) --- */
+.presence.halo{left:50%;bottom:26%;transform:translateX(-50%)}
+.halo-ring{width:190px;height:56px;border-radius:50%;
+  border:2px solid color-mix(in srgb, var(--glow) 75%, transparent);
+  background:radial-gradient(50% 50% at 50% 50%, color-mix(in srgb, var(--glow) 16%, transparent), transparent 70%);
+  box-shadow:0 0 34px 4px color-mix(in srgb, var(--glow) 30%, transparent),
+             inset 0 0 26px color-mix(in srgb, var(--glow) 22%, transparent);
+  transform:rotateX(58deg);transition:border-color .5s, box-shadow .5s}
+.halo-spark{position:absolute;left:50%;top:-34px;width:12px;height:12px;margin-left:-6px;border-radius:50%;
+  background:radial-gradient(circle at 40% 35%, #fff6e8, color-mix(in srgb, var(--glow) 85%, transparent) 60%, transparent);
+  box-shadow:0 0 18px 5px color-mix(in srgb, var(--glow) 45%, transparent);
+  animation:sparkfloat 3.2s ease-in-out infinite}
+@keyframes sparkfloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+.stage[data-state="listening"] .halo-ring{animation:halopulse 1.4s ease-in-out infinite}
+.stage[data-state="speaking"] .halo-ring{animation:halopulse .9s ease-in-out infinite}
+@keyframes halopulse{0%,100%{box-shadow:0 0 34px 4px color-mix(in srgb, var(--glow) 30%, transparent), inset 0 0 26px color-mix(in srgb, var(--glow) 22%, transparent)}
+  50%{box-shadow:0 0 54px 10px color-mix(in srgb, var(--glow) 46%, transparent), inset 0 0 34px color-mix(in srgb, var(--glow) 34%, transparent)}}
+
+/* ---------------- dictation marker + speech ---------------- */
+.speech{position:absolute;left:50%;transform:translateX(-50%);width:min(560px,86vw);
+  display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none}
+.stage[data-variant="perch"] .speech{bottom:calc(27% + 130px)}
+.stage[data-variant="drift"] .speech{top:calc(24% + 120px)}
+.stage[data-variant="halo"]  .speech{bottom:calc(26% + 110px)}
+
+.dictate{display:flex;align-items:center;gap:10px;opacity:0;transition:opacity .35s;
+  background:var(--glass);border:1px solid var(--glass-rim);border-radius:999px;
+  padding:7px 16px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.stage[data-state="listening"] .dictate,
+.stage[data-state="speaking"] .dictate{opacity:1}
+.dictate .dot{width:8px;height:8px;border-radius:50%;background:var(--glow);
+  box-shadow:0 0 10px 2px color-mix(in srgb, var(--glow) 60%, transparent);
+  animation:dotpulse 1s ease-in-out infinite}
+@keyframes dotpulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.5);opacity:.6}}
+.dictate .who{font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-dim)}
+.wave{display:flex;align-items:center;gap:3px;height:18px}
+.wave i{width:3px;border-radius:2px;background:var(--glow);height:30%;
+  animation:wv .9s ease-in-out infinite;animation-play-state:paused;opacity:.35}
+.stage[data-state="listening"] .wave i,
+.stage[data-state="speaking"] .wave i{animation-play-state:running;opacity:1}
+.wave i:nth-child(1){animation-delay:0s}   .wave i:nth-child(2){animation-delay:.12s}
+.wave i:nth-child(3){animation-delay:.24s} .wave i:nth-child(4){animation-delay:.06s}
+.wave i:nth-child(5){animation-delay:.3s}  .wave i:nth-child(6){animation-delay:.18s}
+.wave i:nth-child(7){animation-delay:.36s}
+@keyframes wv{0%,100%{height:22%}50%{height:95%}}
+
+.line{max-width:100%;padding:10px 16px;border-radius:12px;font-size:15px;line-height:1.5;
+  background:var(--glass);border:1px solid var(--glass-rim);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:0 12px 34px rgba(0,0,0,.35);
+  opacity:0;transform:translateY(8px);transition:opacity .3s, transform .3s}
+.line.show{opacity:1;transform:translateY(0)}
+.line .tag{font-family:var(--mono);font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--ink-faint);display:block;margin-bottom:4px}
+.line.user .tag{color:color-mix(in srgb, var(--glow) 70%, var(--ink-dim))}
+.line.ai{border-color:color-mix(in srgb, var(--glow) 26%, var(--glass-rim))}
+.line.ai .txt{color:var(--ai-core)}
+.caret{display:inline-block;width:7px;height:15px;background:var(--glow);vertical-align:-2px;
+  animation:caret 1s steps(1) infinite;margin-left:2px}
+@keyframes caret{0%,49%{opacity:1}50%,100%{opacity:0}}
+.hintline{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--ink-faint);
+  opacity:0;transition:opacity .4s;text-align:center}
+.hintline.show{opacity:1}
+
+/* ---------------- summoned card (panel ONLY on request) ---------------- */
+.card{position:fixed;right:6vw;bottom:38%;width:min(300px,80vw);z-index:8;
+  background:var(--glass);border:1px solid var(--glass-rim);border-radius:14px;
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:0 18px 50px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.07);
+  padding:16px 18px;opacity:0;transform:translateY(14px) scale(.97);pointer-events:none;
+  transition:opacity .5s, transform .5s}
+.card.show{opacity:1;transform:translateY(0) scale(1);pointer-events:auto}
+.card .kicker{font-family:var(--mono);font-size:9.5px;letter-spacing:.2em;text-transform:uppercase;
+  color:color-mix(in srgb, var(--glow) 75%, var(--ink-dim));margin-bottom:6px}
+.card h3{font-size:16px;font-weight:600;margin-bottom:2px}
+.card p{font-size:12.5px;color:var(--ink-dim);margin-bottom:12px}
+.card .row{display:flex;gap:8px}
+.card .key{flex:1;padding:8px 10px;border-radius:9px;font-size:12px;font-weight:600;
+  border:1px solid color-mix(in srgb, var(--glow) 34%, transparent);
+  background:linear-gradient(180deg, color-mix(in srgb, var(--glow) 16%, transparent), color-mix(in srgb, var(--glow) 5%, transparent));
+  color:var(--ai-core);text-align:center;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10)}
+.card .key.ghost{border-color:var(--glass-rim);background:rgba(255,255,255,.03);color:var(--ink-dim)}
+.card .note{margin-top:10px;font-family:var(--mono);font-size:9px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--ink-faint)}
+
+/* ---------------- header + info chip ---------------- */
+header{position:fixed;top:18px;left:20px;z-index:20;max-width:min(430px,80vw)}
+header .kicker{font-family:var(--mono);font-size:10px;letter-spacing:.22em;text-transform:uppercase;
+  color:var(--ink-faint);margin-bottom:5px}
+header h1{font-size:19px;font-weight:650;letter-spacing:.01em}
+header h1 em{font-style:normal;color:var(--ai)}
+header .sub{font-size:12px;color:var(--ink-dim);margin-top:3px}
+.info-btn{margin-top:10px;display:inline-flex;align-items:center;gap:7px;
+  font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--ink-dim);padding:7px 13px;border-radius:999px;
+  background:var(--glass);border:1px solid var(--glass-rim);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:color .2s,border-color .2s}
+.info-btn:hover{color:var(--ink);border-color:rgba(255,255,255,.2)}
+.info-btn .n{width:15px;height:15px;border-radius:50%;border:1px solid currentColor;
+  display:inline-grid;place-items:center;font-size:9px}
+.info{position:fixed;top:150px;left:20px;z-index:20;width:min(380px,86vw);
+  background:var(--glass);border:1px solid var(--glass-rim);border-radius:14px;
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:0 18px 50px rgba(0,0,0,.5);padding:16px 18px;
+  opacity:0;transform:translateY(-6px);pointer-events:none;transition:opacity .25s, transform .25s}
+.info.show{opacity:1;transform:translateY(0);pointer-events:auto}
+.info h2{font-family:var(--mono);font-size:10px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--ink-faint);margin-bottom:10px}
+.info li{list-style:none;font-size:12.5px;color:var(--ink-dim);line-height:1.45;
+  padding:5px 0 5px 18px;position:relative}
+.info li::before{content:"";position:absolute;left:2px;top:11px;width:7px;height:7px;border-radius:2px;
+  background:color-mix(in srgb, var(--glow) 70%, transparent)}
+.info li b{color:var(--ink);font-weight:600}
+.info .foot{margin-top:10px;padding-top:10px;border-top:1px solid var(--glass-rim);
+  font-size:11px;color:var(--ink-faint);line-height:1.5}
+
+/* ---------------- control bar ---------------- */
+.bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:20;width:max-content;
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;
+  background:var(--glass);border:1px solid var(--glass-rim);border-radius:999px;
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:0 14px 40px rgba(0,0,0,.5);padding:7px 9px;max-width:94vw}
+.bar .lbl{font-family:var(--mono);font-size:9px;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--ink-faint);padding:0 6px}
+.seg{display:flex;gap:4px}
+.seg button, .bar .act{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--ink-dim);padding:7px 12px;border-radius:999px;border:1px solid transparent;
+  transition:all .2s}
+.seg button:hover, .bar .act:hover{color:var(--ink)}
+.seg button.on{color:#1c1206;background:linear-gradient(180deg,#ffd9a8,#f5b06a);
+  border-color:rgba(255,220,170,.6);box-shadow:0 2px 10px rgba(255,180,107,.35), inset 0 1px 0 rgba(255,255,255,.5)}
+.bar .div{width:1px;height:20px;background:var(--glass-rim);margin:0 4px}
+.bar .act.replay{color:var(--ai-core);border-color:color-mix(in srgb, var(--glow) 34%, transparent);
+  background:color-mix(in srgb, var(--glow) 8%, transparent)}
+.bar .act.replay:hover{background:color-mix(in srgb, var(--glow) 16%, transparent)}
+
+.foot-note{position:fixed;right:16px;bottom:16px;z-index:15;max-width:230px;text-align:right;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;line-height:1.6;color:var(--ink-faint)}
+
+/* ---------------- responsive + motion ---------------- */
+@media (max-width:720px){
+  header h1{font-size:16px}
+  .presence.perch{left:50%;bottom:30%}
+  .presence.halo{bottom:29%}
+  .stage[data-variant="perch"] .speech{bottom:calc(30% + 120px)}
+  .stage[data-variant="halo"] .speech{bottom:calc(29% + 100px)}
+  .card{right:50%;transform:translate(50%,14px) scale(.97);bottom:44%}
+  .card.show{transform:translate(50%,0) scale(1)}
+  .foot-note{display:none}
+  .bar{border-radius:18px}
+  .bar .div{display:none}
+  .window{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01s !important;animation-iteration-count:1 !important;transition-duration:.01s !important}
+}
+</style>
+</head>
+<body>
+
+<!-- simulated room / passthrough -->
+<div class="room"></div>
+<div class="window"></div>
+<div class="lamp-pool"></div>
+<div class="props">
+  <div class="prop laptop"></div>
+  <div class="prop book"></div>
+</div>
+<div class="desk"></div>
+<div class="dust" style="left:16vw;bottom:20vh;animation-delay:0s"></div>
+<div class="dust" style="left:24vw;bottom:14vh;animation-delay:-5s"></div>
+<div class="dust" style="left:9vw;bottom:26vh;animation-delay:-9s"></div>
+<div class="vignette"></div>
+
+<!-- the AI, as a presence in the room -->
+<div class="stage" id="stage" data-state="idle" data-variant="perch">
+
+  <div class="presence perch on" id="p-perch">
+    <div class="perch-pool"></div>
+    <div class="perch-body">
+      <div class="perch-ear l"></div><div class="perch-ear r"></div>
+      <div class="perch-eye l"></div><div class="perch-eye r"></div>
+      <div class="perch-mouth"></div>
+    </div>
+  </div>
+
+  <div class="presence drift" id="p-drift">
+    <div class="drift-float">
+      <div class="orb-ring"></div>
+      <div class="orb-core"></div>
+      <div class="orb-dot"></div><div class="orb-dot d2"></div>
+    </div>
+  </div>
+
+  <div class="presence halo" id="p-halo">
+    <div class="halo-spark"></div>
+    <div class="halo-ring"></div>
+  </div>
+
+  <!-- dictation marker + conversation lines -->
+  <div class="speech">
+    <div class="dictate">
+      <span class="dot"></span>
+      <span class="who" id="dict-who">listening</span>
+      <span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    </div>
+    <div class="line user" id="line-user"><span class="tag">you</span><span class="txt"></span></div>
+    <div class="line ai" id="line-ai"><span class="tag">ember</span><span class="txt"></span></div>
+    <div class="hintline" id="hint"></div>
+  </div>
+</div>
+
+<!-- a panel that exists ONLY because it was asked for -->
+<div class="card" id="card">
+  <div class="kicker">summoned · MHF4U</div>
+  <h3>Page 451 — Exponentials</h3>
+  <p>Pulled up because you asked. Say “dismiss” and it’s gone — nothing stays on unless you keep it.</p>
+  <div class="row">
+    <div class="key">Check my work</div>
+    <div class="key ghost">Read aloud</div>
+  </div>
+  <div class="note">panels appear on request — not a workspace</div>
+</div>
+
+<header>
+  <div class="kicker">homework desk · ambient direction · mock-up v1</div>
+  <h1>Just you and <em>the AI</em> — it lives in your room</h1>
+  <div class="sub">No panel workspace. You talk, it answers, it exists as a presence you can see.</div>
+  <button class="info-btn" id="info-btn"><span class="n">i</span> what’s locked in</button>
+</header>
+
+<div class="info" id="info">
+  <h2>decisions locked tonight</h2>
+  <ul>
+    <li><b>Homework-first, but you drive by talking</b> — ask for what you need; no menus to navigate.</li>
+    <li><b>Wake word</b> starts a session (“hey ember” is a placeholder — pick the real name/phrase).</li>
+    <li><b>Dictation marker</b> — the waveform + your words typing out show your voice is going through before it answers.</li>
+    <li><b>A presence in the world</b> — pick a form below: <b>Perch</b> (desk buddy), <b>Drift</b> (floating wisp), <b>Halo</b> (minimal ring).</li>
+    <li><b>Panels only on request</b> — watch the card get summoned mid-conversation, then it’s dismissible by voice.</li>
+    <li><b>The paper-watcher auto-read is gone</b> — the AI only speaks when spoken to. No more 235-second “read 2 lines” ghosts.</li>
+  </ul>
+  <div class="foot">This is a direction mock-up, not the build yet. React on any part of it in the chat and I’ll fold it in before we tear the panel app out.</div>
+</div>
+
+<div class="bar">
+  <span class="lbl">form</span>
+  <span class="seg" id="seg-variant">
+    <button data-v="perch" class="on">Perch</button>
+    <button data-v="drift">Drift</button>
+    <button data-v="halo">Halo</button>
+  </span>
+  <span class="div"></span>
+  <span class="lbl">states</span>
+  <span class="seg" id="seg-state">
+    <button data-s="idle">idle</button>
+    <button data-s="listening">listen</button>
+    <button data-s="thinking">think</button>
+    <button data-s="speaking">speak</button>
+  </span>
+  <span class="div"></span>
+  <button class="act replay" id="replay">▶ replay conversation</button>
+</div>
+
+<div class="foot-note">wake phrase + name are placeholders · forms switch live above · built for the Quest, shown here over a fake room so glass reads</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const stage = $("#stage"), card = $("#card");
+const lineUser = $("#line-user"), lineAi = $("#line-ai"), hint = $("#hint");
+const dictWho = $("#dict-who");
+let runId = 0, typing = null;
+
+/* ---------- cursor parallax (presence notices you) ---------- */
+addEventListener("pointermove", e => {
+  const px = (e.clientX / innerWidth) * 2 - 1;
+  const py = (e.clientY / innerHeight) * 2 - 1;
+  document.documentElement.style.setProperty("--px", px.toFixed(3));
+  document.documentElement.style.setProperty("--py", py.toFixed(3));
+});
+
+/* ---------- variant + state switching ---------- */
+function setVariant(v){
+  stage.dataset.variant = v;
+  document.querySelectorAll(".presence").forEach(p => p.classList.remove("on"));
+  $("#p-" + v).classList.add("on");
+  document.querySelectorAll("#seg-variant button").forEach(b =>
+    b.classList.toggle("on", b.dataset.v === v));
+}
+function setState(s){
+  stage.dataset.state = s;
+  document.querySelectorAll("#seg-state button").forEach(b =>
+    b.classList.toggle("on", b.dataset.s === s));
+  dictWho.textContent = s === "speaking" ? "ember is answering" : "listening";
+  if (s !== "summon") card.classList.toggle("show", s === "summon");
+}
+function showHint(t){ hint.textContent = t || ""; hint.classList.toggle("show", !!t); }
+function showLine(el, text, withCaret){
+  el.querySelector(".txt").innerHTML = "";
+  el.classList.add("show");
+  return typeText(el.querySelector(".txt"), text, withCaret);
+}
+function hideLines(){ lineUser.classList.remove("show"); lineAi.classList.remove("show"); }
+
+/* ---------- typing ---------- */
+function typeText(el, text, caret){
+  return new Promise(res => {
+    if (typing) typing.cancel();
+    let i = 0; el.textContent = "";
+    const c = document.createElement("span"); c.className = "caret";
+    const iv = setInterval(() => {
+      i++; el.textContent = text.slice(0, i);
+      if (caret && i < text.length) el.appendChild(c);
+      if (i >= text.length){ clearInterval(iv); c.remove(); typing = null; res(); }
+    }, 34);
+    typing = { cancel(){ clearInterval(iv); c.remove(); typing = null; res(); } };
+  });
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- the scripted conversation ---------- */
+const SCRIPT = [
+  { s:"idle",      hint:"the room is quiet — say the wake phrase", hold:2400 },
+  { s:"wake",      user:"hey ember", hold:1300 },
+  { s:"listening", user:"check my math homework", hold:2600 },
+  { s:"thinking",  hint:"reading the room…", hold:2100 },
+  { s:"speaking",  ai:"On it — I see MHF4U, page 451, exponential functions. Want me to read your work and check it?", hold:4600 },
+  { s:"listening", user:"yes, go ahead", hold:1900 },
+  { s:"summon",    hold:1500 },
+  { s:"speaking",  ai:"Reading now… Q1a looks solid. Checking Q2 against the table.", hold:3800 },
+  { s:"idle",      hint:"that’s the whole loop — nothing pinned, nothing auto-firing", hold:0 },
+];
+
+async function play(){
+  const my = ++runId;
+  const alive = () => runId === my;
+  hideLines(); showHint(""); setState("idle");
+  await wait(500); if (!alive()) return;
+  for (const step of SCRIPT){
+    if (!alive()) return;
+    if (step.s === "wake"){
+      setState("wake"); showHint("");
+      await wait(520); if (!alive()) return;
+      setState("listening");
+      dictWho.textContent = "listening";
+      await showLine(lineUser, step.user, true); if (!alive()) return;
+      await wait(step.hold); if (!alive()) return;
+      hideLines();
+      continue;
+    }
+    setState(step.s);
+    if (step.s === "summon"){ card.classList.add("show"); }
+    showHint(step.hint || "");
+    if (step.user){
+      dictWho.textContent = "listening";
+      await showLine(lineUser, step.user, true); if (!alive()) return;
+    }
+    if (step.ai){
+      dictWho.textContent = "ember is answering";
+      await showLine(lineAi, step.ai, false); if (!alive()) return;
+    }
+    await wait(step.hold); if (!alive()) return;
+    hideLines();
+  }
+  card.classList.remove("show");
+}
+function stop(){ runId++; }
+
+/* ---------- controls ---------- */
+let userTouched = false;
+$("#seg-variant").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  userTouched = true; stop(); setVariant(b.dataset.v);
+});
+$("#seg-state").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  userTouched = true; stop(); hideLines(); showHint(""); setState(b.dataset.s);
+  if (b.dataset.s === "summon") card.classList.add("show");
+});
+$("#replay").addEventListener("click", () => play());
+$("#info-btn").addEventListener("click", () => $("#info").classList.toggle("show"));
+
+/* ---------- boot: auto-play once so the flow shows itself ---------- */
+setVariant("perch"); setState("idle");
+setTimeout(() => { if (!userTouched) play(); }, 1200);
+</script>
+</body>
+</html>
