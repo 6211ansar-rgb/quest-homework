@@ -563,7 +563,8 @@ export class Input {
       let target = null; // {panel, region, c, mode}
       // 1) direct touch: fingertip inside a generous slab in front of a panel face. Quest fingertip jitter is
       //    ±1 cm, so the old 6 mm press test missed constantly — Ansar 2026-12-12: "can't interact with the menu
-      //    with my hand". Hover slab is 20 cm deep; a press needs two consecutive frames inside 5 cm.
+      //    with my hand". Hover slab is 20 cm deep (cursor shows where the finger is); a PRESS needs a pinch
+      //    plus two consecutive frames inside 5 cm (2026-12-12 ~20:3x: direct touch alone fired on passers-by).
       if (src.poke) {
         for (const p of vis) {
           const c = p.toCanvas(src.poke);
@@ -664,8 +665,11 @@ export class Input {
       if (s.hoverPanel && (s.hoverPanel !== target?.p || s.hoverId !== id)) { s.hoverPanel.hover = null; s.hoverPanel.dirty = true; }
       if (target) { if (target.p.hover !== id) { target.p.hover = id; target.p.dirty = true; } }
       s.hoverPanel = target?.p; s.hoverId = id;
-      // press logic: poke = direct touch (two-frame debounce), ray = pinch; body in either mode = pinch-grab
-      const pressing = target && (target.mode === 'poke' ? target.c.z < 0.05 : src.pinch);
+      // press logic (2026-12-12 ~20:3x, Ansar: "tabs move on their own without me actually pinching as I
+      // pass by"): EVERY press/grab now needs a deliberate pinch — poke mode used to fire on direct touch
+      // alone (finger within 5 cm for 2 frames), so a hand brushing past a panel pressed its buttons and
+      // flashed the grab bar. Poke = pinch + finger on the panel (two-frame debounce); ray = point + pinch.
+      const pressing = target && src.pinch && (target.mode === 'poke' ? target.c.z < 0.05 : true);
       if (target && target.mode === 'poke') s.pokeN = pressing ? (s.pokeN || 0) + 1 : 0; else s.pokeN = 0;
       const fire = target && (target.r.id === '__body' ? src.pinch : target.mode === 'poke' ? (s.pokeN || 0) >= 2 : true);
       if (fire && pressing && !s.down) {
@@ -690,8 +694,10 @@ export class Input {
           try { target.r.onPress(target.c); } catch (e) { console.error(e); }
         }
       } else if (!pressing && s.down) {
-        // release needs the finger to back off a bit (poke) or the pinch to open
-        if (!target || target.mode === 'ray' || (target.mode === 'poke' && target.c.z > 0.09)) this.release(i);
+        // release when the pinch opens, the finger backs off a bit (poke), or the target is lost —
+        // without the !src.pinch clause a poke button press could keep s.down stuck if the finger
+        // stayed on the button while the pinch opened, blocking the next press.
+        if (!target || !src.pinch || target.mode === 'ray' || (target.mode === 'poke' && target.c.z > 0.09)) this.release(i);
       }
     }
   }
