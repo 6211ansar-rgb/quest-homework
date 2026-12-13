@@ -126,12 +126,12 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .stage[data-state="speaking"] .perch-mouth{animation:talk .34s ease-in-out infinite}
 @keyframes talk{0%,100%{transform:translateX(-50%) scaleY(.5)}50%{transform:translateX(-50%) scaleY(1.5)}}
 
-/* --- variant: DRIFT — a fire spirit that lives ON the desk: canvas particle flame,
-   eyes that blink and follow you, light pooling on the desk, warm spill on the props.
-   No orbits, no rings, no bob: it simulates, it does not loop a CSS animation. --- */
+/* --- variant: DRIFT — a volumetric orb of light that lives ON the desk: canvas
+   plasma surface with depth, fresnel rim, orbiting motes, light pooling on the desk,
+   warm spill on the props. No orbits, no rings, no bob: it simulates, it does not loop. --- */
 .presence.drift{left:50%;bottom:31%;transform:translateX(-50%)}
 #drift-cv{position:absolute;left:-230px;bottom:0;width:460px;height:560px;pointer-events:none}
-/* the warm light the spirit throws onto the desk + props; opacity is the flame's own energy */
+/* the warm light the orb throws onto the desk + props; opacity is the orb's own energy */
 .drift-spill{display:none;position:absolute;left:50%;bottom:19vh;transform:translateX(-50%);
   width:46vw;height:30vh;pointer-events:none;filter:blur(6px);mix-blend-mode:screen;opacity:0;
   background:radial-gradient(50% 55% at 50% 62%, rgba(255,166,88,.34), rgba(255,140,60,.12) 55%, transparent 75%)}
@@ -159,7 +159,7 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .speech{position:absolute;left:50%;transform:translateX(-50%);width:min(560px,86vw);
   display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none}
 .stage[data-variant="perch"] .speech{bottom:calc(27% + 130px)}
-.stage[data-variant="drift"] .speech{top:auto;bottom:calc(31% + 270px)}
+.stage[data-variant="drift"] .speech{top:auto;bottom:calc(31% + 330px)}
 .stage[data-variant="halo"]  .speech{bottom:calc(26% + 110px)}
 
 .dictate{display:flex;align-items:center;gap:10px;opacity:0;transition:opacity .35s;
@@ -284,7 +284,7 @@ header .sub{font-size:12px;color:var(--ink-dim);margin-top:3px}
   .presence.halo{bottom:29%}
   #drift-cv{left:-170px;width:340px;height:420px}
   .drift-spill{width:82vw}
-  .stage[data-variant="drift"] .speech{top:auto;bottom:calc(31% + 220px)}
+  .stage[data-variant="drift"] .speech{top:auto;bottom:calc(31% + 260px)}
   .stage[data-variant="perch"] .speech{bottom:calc(30% + 120px)}
   .stage[data-variant="halo"] .speech{bottom:calc(29% + 100px)}
   .card{right:50%;transform:translate(50%,14px) scale(.97);bottom:44%}
@@ -529,11 +529,12 @@ setTimeout(() => { if (!userTouched) play(); }, 1200);
 <script>
 "use strict";
 /* ---------- DRIFT: the presence simulated on canvas ----------
-   A real particle flame (additive soft sprites + turbulence) with a body, eyes that
-   blink and follow the cursor, a light pool on the desk and warm spill on the props.
-   All geometry scales from the canvas size, so desktop and phone share one engine.
-   States change its behaviour: thinking turns it cool and slow, listening makes it
-   lean toward your cursor, speaking makes it surge like speech. */
+   A volumetric orb: a noise-driven plasma surface on a sphere with front/back
+   depth, a white-hot core, a fresnel rim and motes orbiting inside — the orb
+   look rendered as real light, plus a light pool on the desk and warm spill
+   on the props. All geometry scales from the canvas size, so desktop and phone
+   share one engine. States change its behaviour: thinking turns it cool and
+   slow, listening makes it lean toward your cursor, speaking makes it surge. */
 (() => {
   const cv = document.getElementById("drift-cv");
   if (!cv) return;
@@ -573,35 +574,28 @@ setTimeout(() => { if (!userTouched) play(); }, 1200);
     Math.sin(x * .045 + t * 1.35) + Math.sin(y * .06 - t * .8) +
     Math.sin((x + y) * .032 + t * .6) + Math.sin((x - y) * .05 - t * 1.1);
 
-  const P = [];
-  let acc = 0, t = 0, last = performance.now();
-  let blinkT = 0, blink = 0, nextBlink = 2.5;
+  let mtl = 0, nsl = 0, t = 0, last = performance.now();
   let px = 0, py = 0;
   addEventListener("pointermove", e => {
     px = (e.clientX / innerWidth) * 2 - 1; py = (e.clientY / innerHeight) * 2 - 1;
   });
 
+  /* state behaviour: swirl speed, energy, palette, lean toward the cursor */
   const STATE = {
-    idle:      { rate: 64,  rise: 1.0,  dim: 1.0,  pal: "warm", eye: 1.0,  lean: 0 },
-    wake:      { rate: 120, rise: 1.5,  dim: 1.2,  pal: "warm", eye: 1.35, lean: 0 },
-    listening: { rate: 84,  rise: 1.15, dim: 1.15, pal: "warm", eye: 1.3,  lean: 1 },
-    thinking:  { rate: 44,  rise: .55,  dim: .85,  pal: "cool", eye: .35,  lean: 0 },
-    speaking:  { rate: 104, rise: 1.3,  dim: 1.1,  pal: "warm", eye: 1.2,  lean: 0 },
-    summon:    { rate: 120, rise: 1.4,  dim: 1.15, pal: "warm", eye: 1.3,  lean: 0 },
+    idle:      { swirl: 1.0, dim: 1.0,  pal: "warm", lean: 0 },
+    wake:      { swirl: 1.6, dim: 1.2,  pal: "warm", lean: 0 },
+    listening: { swirl: 1.7, dim: 1.15, pal: "warm", lean: 1 },
+    thinking:  { swirl: .45, dim: .85,  pal: "cool", lean: 0 },
+    speaking:  { swirl: 1.5, dim: 1.1,  pal: "warm", lean: 0 },
+    summon:    { swirl: 1.6, dim: 1.15, pal: "warm", lean: 0 },
   };
 
-  function spawn(st){
-    const r = W * .06;
-    P.push({
-      x: W / 2 + (Math.random() - .5) * r * 2,
-      y: H * .74 + (Math.random() - .5) * 6,
-      vx: (Math.random() - .5) * 8,
-      vy: -(26 + Math.random() * 30) * st.rise,
-      life: 0, max: .9 + Math.random() * .8,
-      sz: (W * .075) * (0.7 + Math.random() * 0.8),
-      seed: Math.random() * 10,
-    });
-  }
+  /* motes orbiting INSIDE the volume on tilted circles — deterministic, no spawn pool */
+  const M = [];
+  for (let i = 0; i < 26; i++)
+    M.push({ a: Math.random() * 6.28, sp: .5 + Math.random() * .9,
+             tilt: Math.random() * 3.14, rad: .55 + Math.random() * .4,
+             sz: .028 + Math.random() * .022, off: Math.random() * 10 });
 
   function frame(now){
     requestAnimationFrame(frame);
@@ -610,73 +604,118 @@ setTimeout(() => { if (!userTouched) play(); }, 1200);
     const st = STATE[stage.dataset.state] || STATE.idle;
     const ts = reduce ? .3 : 1;
     t += dt * ts;
+    mtl += dt * ts;
+    nsl += dt * ts * st.swirl;   /* plasma churn speed follows the state */
 
     /* voice envelope while speaking: surges like speech, not a constant burn */
     let surge = 1;
     if (st === STATE.speaking || st === STATE.summon)
       surge = .75 + .45 * ((Math.sin(t * 9.1) + Math.sin(t * 13.7 + 1.3)) * .5 + .5);
 
-    acc += st.rate * surge * dt * ts;
-    while (acc >= 1){ acc--; if (P.length < 420) spawn(st); }
-
-    const cx = W / 2;
-    for (let i = P.length - 1; i >= 0; i--){
-      const p = P[i];
-      p.life += dt * ts;
-      if (p.life >= p.max){ P.splice(i, 1); continue; }
-      const rise = p.life / p.max;
-      p.vy -= 26 * st.rise * dt * ts;                        // buoyancy
-      p.vx += nz(p.x + p.seed * 40, p.y, t) * 26 * dt * ts;  // turbulence
-      p.vx += (cx - p.x) * (1.2 + rise * 2.2) * dt * ts;     // taper toward a tip
-      p.vx += px * 10 * st.lean * dt * ts;                   // lean toward the cursor
-      p.x += p.vx * dt * ts; p.y += p.vy * dt * ts;
-    }
-
     ctx.clearRect(0, 0, W, H);
     ctx.globalCompositeOperation = "lighter";
-    const flick = .82 + .18 * nz(7, 3, t * 2.2);             // shared flicker
+    const flick = .88 + .12 * (nz(7, 3, t * 2.2) * .25);   // shared flicker, normalized
     const energy = st.dim * surge * flick;
     const pal = TINTS[st.pal];
 
-    /* the body: stacked soft sprites so the flame has a solid luminous mass
-       (and the eyes have something to sit on) instead of loose sparks.
-       Kept low-alpha and narrow: additive stacking saturates to white fast,
-       and a white marshmallow loses the amber gradient that reads as fire */
-    /* solid saturated body: source-over soft radial layers, NOT additive — additive
-       stacking on a dark room desaturates to smoke-gray, and real fire's body is
-       emission-saturated. Temperature runs white-hot base -> amber -> deep orange. */
-    const bp = st.pal === "cool"
-      ? ["244,242,255", "217,210,255", "185,163,255", "143,122,224", "106,85,184"]
-      : ["255,243,216", "255,196,112", "255,154,60", "240,120,40", "232,90,32"];
-    ctx.globalCompositeOperation = "source-over";
-    for (let i = 0; i < 5; i++){
-      const by = [.905, .87, .82, .76, .70][i], bs = [.13, .15, .17, .13, .09][i];
-      const s = W * bs * (1 + .06 * Math.sin(t * 3 + by * 20));
-      const g = ctx.createRadialGradient(cx, H * by, 0, cx, H * by, s / 2);
-      g.addColorStop(0, `rgba(${bp[i]},${Math.min(1, .88 * energy).toFixed(3)})`);
-      g.addColorStop(.55, `rgba(${bp[i]},${Math.min(1, .52 * energy).toFixed(3)})`);
-      g.addColorStop(1, `rgba(${bp[i]},0)`);
-      ctx.globalAlpha = 1; ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(cx, H * by, s / 2, 0, 7); ctx.fill();
-    }
-    /* white-hot core at the very base, like a real fire's hottest point */
-    ctx.globalCompositeOperation = "lighter";
+    /* ---- VOLUMETRIC ORB: the look he liked, rendered as real light ----
+       A continuous ray-marched emission shell (front-to-back accumulation,
+       limb-brightened, noise-modulated) over a smooth radial body gradient,
+       with motes orbiting inside. No discrete blobs, no CSS gradients in the
+       being: every pixel of the orb is computed light. */
+    const R = W * .28 * (1 + .025 * Math.sin(t * .9) + .012 * nz(2, 9, t * .7));
+    const cx = W / 2 + px * 7 * (st.lean ? 1 : .35);
+    const cy = H * .68 + py * 5 * (st.lean ? 1 : .35);
+
+    /* 1. ambient halo — the glow the orb throws into the room */
     {
-      const s = W * .035;
-      ctx.globalAlpha = Math.min(1, .3 * energy);
-      ctx.drawImage(sprites[pal[0]], cx - s / 2, H * .905 - s / 2, s, s);
+      const s = R * 3.2;
+      ctx.globalAlpha = Math.min(1, .16 * energy);
+      ctx.drawImage(sprites[pal[2]], cx - s / 2, cy - s / 2, s, s);
     }
-    for (const p of P){
-      const rise = p.life / p.max;
-      const ti = Math.min(pal.length - 1, Math.floor(rise * pal.length * (st.pal === "cool" ? .8 : 1.15)));
-      const a = (1 - rise) * (rise < .12 ? rise / .12 : 1) * .26 * energy;
-      /* small at birth, growing as it rises: dense bases saturate to white,
-         real flames keep their white to a small core */
-      const s = p.sz * (.55 + rise * 1.35);
-      ctx.globalAlpha = Math.max(0, Math.min(1, a));
-      ctx.drawImage(sprites[pal[ti]], p.x - s / 2, p.y - s / 2, s, s);
+    /* 2. smooth body: radial gradient, white-hot core -> amber -> deep rim */
+    {
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+      g.addColorStop(0, `rgba(255,248,236,${Math.min(1, .55 * energy).toFixed(3)})`);
+      g.addColorStop(.35, `rgba(255,227,176,${Math.min(1, .45 * energy).toFixed(3)})`);
+      g.addColorStop(.72, `rgba(255,180,107,${Math.min(1, .32 * energy).toFixed(3)})`);
+      g.addColorStop(1, `rgba(232,90,32,${Math.min(1, .18 * energy).toFixed(3)})`);
+      ctx.globalAlpha = 1; ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
     }
-    /* light pool on the desk, breathing with the flame */
+    /* 3. volumetric shell: ray-march the sphere per pixel, accumulate emission
+          front-to-back with noise density and limb brightening — this is the
+          plasma that makes it read as a volume of light, not a painted ball */
+    if (!window.__vol) window.__vol = document.createElement("canvas");
+    const vol = window.__vol;
+    const vs = Math.min(168, Math.max(96, Math.round(R * 1.3)));
+    if (vol.width !== vs){ vol.width = vol.height = vs; }
+    const vctx = vol.getContext("2d");
+    const img = vctx.createImageData(vs, vs);
+    const dat = img.data;
+    const cool = st.pal === "cool";
+    const step = 2 / 14;                       /* 14 samples across the diameter */
+    const c0 = cool ? [244, 242, 255] : [255, 248, 236];
+    const c1 = cool ? [185, 163, 255] : [255, 180, 107];
+    const c2 = cool ? [106, 85, 184] : [232, 90, 32];
+    for (let py2 = 0; py2 < vs; py2++){
+      const yy = (py2 / vs) * 2.4 - 1.2;
+      for (let px2 = 0; px2 < vs; px2++){
+        const xx = (px2 / vs) * 2.4 - 1.2;
+        const r2 = xx * xx + yy * yy;
+        if (r2 > 1.21) continue;               /* outside shell + rim margin */
+        const zmax = Math.sqrt(Math.max(0, 1 - r2));
+        let rr = 0, gg = 0, bb = 0, aa = 0;
+        for (let z = zmax; z > -zmax; z -= step){
+          const ang = z * 2.2 + nsl * .3;                 /* twist: bands become a swirl */
+          const ca2 = Math.cos(ang), sa2 = Math.sin(ang);
+          const dens = .5 + .5 * nz((xx * ca2 - yy * sa2) * 260, (xx * sa2 + yy * ca2) * 260, nsl * 1.1);
+          const e = dens * dens * .10;         /* emission per sample */
+          const mixv = .5 + .5 * nz(xx * 70, yy * 70, nsl * .6);
+          const cr = c0[0] + (c1[0] - c0[0]) * mixv;
+          const cg = c0[1] + (c1[1] - c0[1]) * mixv;
+          const cb = c0[2] + (c1[2] - c0[2]) * mixv;
+          const fr = cr + (c2[0] - cr) * (1 - zmax);
+          const fg = cg + (c2[1] - cg) * (1 - zmax);
+          const fb = cb + (c2[2] - cb) * (1 - zmax);
+          rr += fr * e; gg += fg * e; bb += fb * e;
+          aa += e * (1 - aa);
+        }
+        const limb = 1 + 1.6 * Math.pow(r2, 3);   /* shell edge glows brighter */
+        const o = (py2 * vs + px2) * 4;
+        dat[o] = Math.min(255, rr * limb);
+        dat[o + 1] = Math.min(255, gg * limb);
+        dat[o + 2] = Math.min(255, bb * limb);
+        dat[o + 3] = Math.min(255, aa * 255 * energy * .6);
+      }
+    }
+    vctx.putImageData(img, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(vol, cx - R * 1.2, cy - R * 1.2, R * 2.4, R * 2.4);
+    /* 4. fresnel rim: a bright silhouette edge so it reads as a glass shell */
+    {
+      const rc = cool ? "217,210,255" : "255,227,176";
+      const rg = ctx.createRadialGradient(cx, cy, R * .70, cx, cy, R * 1.06);
+      rg.addColorStop(0, `rgba(${rc},0)`);
+      rg.addColorStop(.82, `rgba(${rc},${(.30 * energy).toFixed(3)})`);
+      rg.addColorStop(1, `rgba(${rc},0)`);
+      ctx.globalAlpha = 1; ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(cx, cy, R * 1.06, 0, 7); ctx.fill();
+    }
+    /* 5. motes inside the volume, brighter in front so the orbit reads as 3D */
+    for (const m of M){
+      const a = m.a + mtl * m.sp;
+      const x = Math.cos(a) * m.rad, z = Math.sin(a) * m.rad;
+      const y = Math.sin(a * .5 + m.off) * .35;
+      const rx = x * Math.cos(m.tilt) - y * Math.sin(m.tilt);
+      const ry = x * Math.sin(m.tilt) + y * Math.cos(m.tilt);
+      const depth = (z + 1) / 2;
+      const s = R * m.sz * (1.4 - depth * .6);
+      ctx.globalAlpha = Math.min(1, (.35 + depth * .50) * energy);
+      ctx.drawImage(sprites[pal[depth > .5 ? 0 : 1]], cx + rx * R - s / 2, cy + ry * R - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1;
+    /* light pool on the desk, breathing with the orb */
     const poolY = H * .965, prx = W * .40 * (1 + .06 * (flick - .9)), pry = H * .05;
     ctx.save(); ctx.translate(cx, poolY); ctx.scale(1, pry / prx);
     const pg = ctx.createRadialGradient(0, 0, 0, 0, 0, prx);
@@ -687,31 +726,9 @@ setTimeout(() => { if (!userTouched) play(); }, 1200);
     ctx.globalAlpha = 1; ctx.fillStyle = pg;
     ctx.beginPath(); ctx.arc(0, 0, prx, 0, 7); ctx.fill(); ctx.restore();
 
-    /* eyes — the difference between a light effect and a being */
-    blinkT += dt;
-    if (blinkT > nextBlink){ blink = .13; blinkT = 0; nextBlink = 2.2 + Math.random() * 4; }
-    if (blink > 0) blink -= dt;
-    const open = Math.max(0, st.eye * (blink > 0 ? .1 : 1));
-    const ex = cx + px * 2.2 * (st.lean ? 1.4 : 1), ey = H * .795 + py * 1.6;
-    const ew = W * .028, eh = H * .020 * open;
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = 1;
-    if (eh > .6){
-      ctx.fillStyle = st.pal === "cool" ? "#171226" : "#200f04";
-      for (const s of [-1, 1]){
-        ctx.beginPath();
-        ctx.ellipse(ex + s * W * .045, ey, ew, eh, 0, 0, 7);
-        ctx.fill();
-      }
-      /* a hot glint so the eyes sit IN the light, not on top of it */
-      ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = .5 * open;
-      for (const s of [-1, 1])
-        ctx.drawImage(sprites[pal[0]], ex + s * W * .045 - ew, ey - eh - ew * .6, ew * 2, ew * 2);
-    }
     ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
 
-    /* spill the flame's light onto the desk props */
+    /* spill the orb's light onto the desk props */
     if (spill) spill.style.opacity = (0.28 + 0.5 * energy * (st.pal === "cool" ? .5 : 1)).toFixed(3);
 
     /* slow wander — the spirit shifts its perch, it does not bob on a sine */
